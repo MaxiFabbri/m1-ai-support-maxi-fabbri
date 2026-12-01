@@ -1,6 +1,7 @@
 from openai import OpenAI
 
 from .base import Provider
+from errors import RespuestaVaciaError
 
 
 class NvidiaProvider(Provider):
@@ -14,7 +15,7 @@ class NvidiaProvider(Provider):
 
     def _crear_cliente(self):
         api_key = self.leer_variable_entorno("NVIDIA_API_KEY")
-        self.model = self.leer_variable_entorno("NVIDIA_MODEL_ID")
+        self.model = self.model_override or self.leer_variable_entorno("NVIDIA_MODEL_ID")
         base_url = self.leer_variable_entorno("NVIDIA_BASE_URL")
         return OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
 
@@ -31,5 +32,5 @@ class NvidiaProvider(Provider):
     def _obtener_texto(self, response) -> str:
         text = response.choices[0].message.content if response.choices else None
         if not text:
-            raise RuntimeError("NVIDIA no devolvió texto para este prompt.")
+            raise RespuestaVaciaError("NVIDIA no devolvió texto para este prompt.")
         return text

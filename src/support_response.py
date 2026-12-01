@@ -17,6 +17,4 @@ class SupportResponse(BaseModel):
     model_config = {"extra": "forbid"}
 
     answer: str = Field(min_length=1)
-    confidence: float = Field(ge=0.0, le=1.0, strict=True)
     category: Category
-    actions: list[str]

@@ -1,9 +1,11 @@
+from html import escape
 from pathlib import Path
 from string import Formatter
 
 import yaml
 
 from errors import ConsultaInvalidaError
+from sanitizer import sanitize_user
 
 
 class PromptBuilder:
@@ -16,6 +18,9 @@ class PromptBuilder:
         datos = self._leer_yaml()
         self.version = datos.get("version")
         self.template = datos.get("plantilla")
+        self.rules = datos.get("reglas")
+        if self.rules is not None and (not isinstance(self.rules, str) or not self.rules.strip()):
+            raise ValueError("El campo reglas debe ser un texto no vacío.")
         self.parameters = datos.get("parameters")
         self._validar_plantilla()
         self._validar_parametros()
@@ -23,6 +28,8 @@ class PromptBuilder:
     def _validar_consulta(self) -> None:
         if not self.prompt.strip():
             raise ConsultaInvalidaError("El mensaje del usuario no puede estar vacío.")
+        if not sanitize_user(self.prompt):
+            raise ConsultaInvalidaError("Consulta bloqueada: contiene un patrón no permitido o datos personales.")
 
     def _leer_yaml(self) -> dict:
         try:
@@ -64,20 +71,33 @@ class PromptBuilder:
             if "consulta" not in campos:
                 raise ValueError("La plantilla debe incluir {consulta}.")
             for campo in campos:
-                if campo != "consulta":
-                    raise ValueError("La plantilla debe usar {consulta} como única variable.")
+                if campo not in ("consulta", "contexto"):
+                    raise ValueError("La plantilla solo puede usar {consulta} y {contexto}.")
         except ValueError as error:
             raise ValueError(
-                f"Plantilla inválida: {error} Usá {{consulta}} y duplicá las llaves literales de JSON."
+                f"Plantilla inválida: {error} Usá {{consulta}} y {{contexto}}, "
+                "y duplicá las llaves literales de JSON."
             ) from error
 
-    def build_prompt(self) -> str:
-        """Completa la plantilla sin reinterpretar las llaves de la consulta."""
+    def build_prompt(self, ctx: list[str] | None = None) -> str:
+        """Completa la plantilla del YAML con la consulta y el contexto validados."""
         self._validar_variables()
+        safe_ctx = [c.strip()[:1000] for c in (ctx or [])[:3]]
+        if any(not sanitize_user(c) for c in safe_ctx):
+            raise ConsultaInvalidaError("Consulta bloqueada: el contexto contiene un patrón no permitido o datos personales.")
+
         try:
-            return self.template.format(consulta=self.prompt)
+            # Escapar <, > y & evita que la entrada agregue etiquetas de estructura.
+            return self.template.format(
+                consulta=escape(self.prompt.strip(), quote=False),
+                contexto="\n---\n".join(escape(c, quote=False) for c in safe_ctx),
+            ).strip()
         except (KeyError, ValueError, IndexError) as error:
             raise ValueError(f"Plantilla inválida: {error}") from error
 
-    def build_messages(self) -> list[dict[str, str]]:
-        return [{"role": "user", "content": self.build_prompt()}]
+    def build_messages(self, ctx: list[str] | None = None) -> list[dict[str, str]]:
+        messages = []
+        if self.rules is not None:
+            messages.append({"role": "system", "content": self.rules.strip()})
+        messages.append({"role": "user", "content": self.build_prompt(ctx)})
+        return messages

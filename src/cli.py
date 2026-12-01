@@ -1,6 +1,5 @@
 import argparse
 
-from errors import ConsultaInvalidaError
 from usage import mostrar_usage
 
 
@@ -13,15 +12,12 @@ class SupportCLI:
         )
         self.parser.add_argument("consulta", help="Consulta de soporte entre comillas.")
         self.parser.add_argument(
-            "--provider",
-            help="Proveedor a utilizar. Tiene prioridad sobre LLM_PROVIDER de config.toml.",
+            "--solo-moderacion", action="store_true",
+            help="Ejecutar los controles e imprimir la moderación sin consultar al asistente.",
         )
 
     def read_arguments(self):
-        args = self.parser.parse_args()
-        if not args.consulta.strip():
-            raise ConsultaInvalidaError("La consulta no puede estar vacía.")
-        return args
+        return self.parser.parse_args()
 
     def show_response(self, answer: str, usage) -> None:
         mostrar_usage(usage)

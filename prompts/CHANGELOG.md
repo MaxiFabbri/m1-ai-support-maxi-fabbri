@@ -7,7 +7,8 @@ versiones de las plantillas de prompts.
 
 | Archivo | Descripción |
 | --- | --- |
-| `support_prompt_v1.yaml` | Plantilla activa para Nubbix: instrucciones, contexto, variable `{consulta}`, metadatos y parámetros de generación. Se selecciona mediante `PROMPT_FILE` en `config.toml`. |
+| `support_prompt_v1.yaml` | Plantilla inicial para Nubbix, conservada como referencia. |
+| `support_prompt_v6.yaml` | Plantilla activa: todo el texto en bloques REGLAS, USUARIO y CONTEXTO, con `{consulta}` y `{contexto}`. |
 | `instructions_v1.txt` | Instrucciones de la etapa anterior. Se conservan como referencia; la aplicación ahora utiliza el YAML. |
 | `context_v1.txt` | Contexto de la etapa anterior, vacío. Se conserva como referencia; la aplicación ahora utiliza el YAML. |
 | `CHANGELOG.md` | Descripción de los archivos e historial de cambios de los prompts. |
@@ -17,12 +18,20 @@ versiones de las plantillas de prompts.
 - Cada YAML versiona el experimento completo: instrucciones, contexto y parámetros.
 - Los archivos usan nombres como `support_prompt_v1.yaml`, `support_prompt_v2.yaml`, etc. El campo `version` debe coincidir con el nombre elegido.
 - `PROMPT_FILE` en `config.toml` selecciona el YAML que usarán ambos proveedores.
-- `PromptBuilder` reemplaza `{consulta}` con el texto recibido por terminal.
+- `PromptBuilder` valida la entrada y completa `{consulta}` y, si existe, `{contexto}`.
 - Las llaves literales del JSON se escriben dobles en la plantilla: `{{"category": "..."}}`.
 - Para conservar una versión que quieras comparar, copiá el archivo a una versión nueva antes de modificarlo.
 - Al registrar una prueba, indicá el YAML, el proveedor, el modelo y los parámetros utilizados.
 
 ## Historial
+
+### Validación de entrada y bloques en YAML — 2026-11-27
+
+- **Archivo nuevo:** `support_prompt_v6.yaml`, seleccionado en `config.toml`.
+- **Versión anterior:** `support_prompt_v5.yaml`, conservada sin cambios.
+- **Cambios:** todo el texto del prompt, las reglas de seguridad y las tres etiquetas quedan en el YAML. El builder solo completa las variables.
+- **Entrada:** `sanitize_user` devuelve un booleano y lee los patrones de `security_patterns.txt`. Una coincidencia bloquea la consulta sin enmascararla ni llamar al modelo.
+- **Parámetros:** se conservan los de v5, con 400 tokens de salida.
 
 ### Contrato validado con Pydantic — 2026-11-25
 

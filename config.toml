@@ -1,7 +1,22 @@
 # Opciones de la aplicación. Las claves de API y modelos van en .env.
-# Proveedor: "gemini", "openai" o "nvidia". El router selecciona el adaptador.
-LLM_PROVIDER = "gemini"
-# LLM_PROVIDER = "openai"
+# Orden de los modelos de soporte, uno por proveedor. Se usa el primero.
+# Los model IDs siguen en .env. El cambio automático ante fallos queda pendiente.
+LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
 
 # Plantilla activa. Su YAML contiene el prompt y los parámetros de generación.
-PROMPT_FILE = "prompts/support_prompt_v5.yaml"
+PROMPT_FILE = "prompts/support_prompt_v6.yaml"
+
+# Máximo total de llamadas por modelo ante fallos temporales o un contrato inválido.
+# Incluye la primera llamada: 3 permite hasta dos reintentos.
+MAX_INTENTOS = 3
+# Backoff exponencial + aleatorio de 0 a 1 segundo, con tope configurable.
+# Retry-After tiene prioridad cuando el proveedor indica cuánto esperar.
+RETRY_BASE_SECONDS = 1.0
+RETRY_MAX_SECONDS = 8.0
+
+# Modelo evaluador de salida: usa las credenciales del proveedor elegido.
+OUTPUT_MODERATION_PROVIDER = "nvidia"
+OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"
+
+# Una entrada JSON por consulta, incluidas las que se rechazan.
+LOG_FILE = "logs/queries.jsonl"

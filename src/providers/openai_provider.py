@@ -1,6 +1,7 @@
 from openai import OpenAI
 
 from .base import Provider
+from errors import RespuestaVaciaError
 
 
 class OpenAIProvider(Provider):
@@ -14,7 +15,7 @@ class OpenAIProvider(Provider):
 
     def _crear_cliente(self):
         api_key = self.leer_variable_entorno("OPENAI_API_KEY")
-        self.model = self.leer_variable_entorno("OPENAI_MODEL_ID")
+        self.model = self.model_override or self.leer_variable_entorno("OPENAI_MODEL_ID")
         return OpenAI(api_key=api_key, max_retries=0)
 
     def _consultar_api(self, messages: list[dict[str, str]], parameters: dict):
@@ -30,5 +31,5 @@ class OpenAIProvider(Provider):
     def _obtener_texto(self, response) -> str:
         text = response.choices[0].message.content if response.choices else None
         if not text:
-            raise RuntimeError("OpenAI no devolvió texto para este prompt.")
+            raise RespuestaVaciaError("OpenAI no devolvió texto para este prompt.")
         return text

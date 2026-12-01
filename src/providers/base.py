@@ -6,6 +6,7 @@ class Provider:
 
     def __init__(self):
         self.model = None
+        self.model_override = None
         self.last_usage = None
 
     def leer_variable_entorno(self, nombre: str) -> str:

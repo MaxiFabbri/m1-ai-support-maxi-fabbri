@@ -11,16 +11,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from providers.base import Provider
 from errors import ContratoInvalidoError
 from response_handler import ResponseHandler
+from model_order import ModelOrder
 from router import Router
 
 
 class ResponseHandlerTests(unittest.TestCase):
     def setUp(self):
+        sleep_patch = patch("response_validator.sleep")
+        self.sleep = sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
         self.data = {
             "answer": "Necesitamos conocer el mensaje de error.",
-            "confidence": 0.8,
             "category": "account",
-            "actions": ["Solicitar el mensaje de error."],
         }
         self.valid = json.dumps(self.data)
         self.messages = [{"role": "user", "content": "No puedo ingresar."}]
@@ -36,16 +38,16 @@ class ResponseHandlerTests(unittest.TestCase):
 
     def test_invalid_json_or_contract_can_be_followed_by_a_valid_response(self):
         for invalid in ("No es JSON", '{"category": "account"}',
-                        json.dumps(self.data | {"confidence": 5})):
+                        json.dumps(self.data | {"answer": ""})):
             with self.subTest(invalid=invalid):
                 self.router.reset_mock()
                 self.router.ask.side_effect = [invalid, self.valid, "No debe consultarse"]
                 result = self.handler.obtener_respuesta_validada(self.messages, self.parameters)
-                self.assertEqual(result.confidence, 0.8)
+                self.assertEqual(result.answer, self.data["answer"])
                 self.assertEqual(self.router.ask.call_count, 2)
 
     def test_valid_response_on_third_attempt_is_returned(self):
-        self.router.ask.side_effect = ["No es JSON", json.dumps(self.data | {"confidence": 5}), self.valid]
+        self.router.ask.side_effect = ["No es JSON", json.dumps(self.data | {"answer": ""}), self.valid]
         result = self.handler.obtener_respuesta_validada(self.messages, self.parameters)
         self.assertEqual(result.answer, self.data["answer"])
         self.assertEqual(self.router.ask.call_count, 3)
@@ -56,8 +58,8 @@ class ResponseHandlerTests(unittest.TestCase):
         self.assertIn("json_invalid", calls[1].args[0][-1]["content"])
         self.assertIn("Intento 1:", calls[1].args[0][-1]["content"])
         self.assertNotIn("Intento 2:", calls[1].args[0][-1]["content"])
-        self.assertIn("confidence", calls[2].args[0][-1]["content"])
-        self.assertIn("less_than_equal", calls[2].args[0][-1]["content"])
+        self.assertIn("answer", calls[2].args[0][-1]["content"])
+        self.assertIn("string_too_short", calls[2].args[0][-1]["content"])
         self.assertIn("json_invalid", calls[2].args[0][-1]["content"])
         self.assertIn("Intento 1:", calls[2].args[0][-1]["content"])
         self.assertIn("Intento 2:", calls[2].args[0][-1]["content"])
@@ -68,12 +70,12 @@ class ResponseHandlerTests(unittest.TestCase):
         self.assertEqual(self.messages, [{"role": "user", "content": "No puedo ingresar."}])
 
     def test_exhaustion_reports_all_errors_after_exactly_three_calls(self):
-        self.router.ask.side_effect = ["No es JSON", "{}", json.dumps(self.data | {"confidence": 5})]
+        self.router.ask.side_effect = ["No es JSON", "{}", json.dumps(self.data | {"answer": ""})]
         with self.assertRaises(ContratoInvalidoError) as error:
             self.handler.obtener_respuesta_validada(self.messages, self.parameters)
         self.assertEqual(self.router.ask.call_count, 3)
         self.assertIn("Se agotaron los 3 intentos", str(error.exception))
-        self.assertIn("confidence", str(error.exception))
+        self.assertIn("answer", str(error.exception))
         self.assertIn("json_invalid", str(error.exception))
         for attempt in (1, 2, 3):
             self.assertIn(f"Intento {attempt}:", str(error.exception))
@@ -122,7 +124,7 @@ class RouterTests(unittest.TestCase):
         provider = Mock(spec=Provider)
         error = RuntimeError("Error de API")
         provider.ask.side_effect = error
-        config = Mock(default_provider="gemini")
+        config = Mock(model_order=ModelOrder(["gemini", "openai", "nvidia"]))
         with patch("router.GeminiProvider", return_value=provider):
             router = Router(config)
         with self.assertRaises(RuntimeError) as raised:

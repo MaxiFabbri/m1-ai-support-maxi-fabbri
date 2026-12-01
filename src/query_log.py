@@ -1,0 +1,71 @@
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Lock
+
+
+LOG_LOCK = Lock()
+
+
+class QueryLog:
+    """Acumula el resultado de una consulta y lo agrega al archivo JSONL."""
+
+    def __init__(self, question: str, path: Path, *, only_moderation: bool = False):
+        self.path = Path(path)
+        self.question = question
+        self.only_moderation = only_moderation
+        self.stage = "sanitizacion_entrada"
+        self.action = "Error"
+        self.scores = {}
+        self.moderation_actions = {}
+        self.response = None
+        self.category = None
+        self.rejection_cause = None
+        self.error_type = None
+
+    def set_stage(self, stage: str) -> None:
+        self.stage = stage
+        self.action = "Error"
+
+    def record_moderation(self, result: dict) -> None:
+        phase = result["etapa"]
+        self.scores[phase] = result["scores"].copy()
+        self.moderation_actions[phase] = result["action"]
+        self.action = result["action"]
+
+    def approve(self, response=None) -> None:
+        self.action = "Allow"
+        if response is not None:
+            self.response = response.answer
+            self.category = response.category.value
+
+    def reject(self, error: Exception) -> None:
+        self.rejection_cause = self.stage
+        self.error_type = type(error).__name__
+        self.response = None
+        self.category = None
+        if self.action == "Allow":
+            self.action = "Error"
+
+    def save(self) -> None:
+        record = {
+            "fecha": datetime.now(timezone.utc).isoformat(),
+            "pregunta": self.question,
+            "accion": self.action,
+            "respuesta": self.response,
+            "causa_rechazo": self.rejection_cause,
+        }
+        if self.scores:
+            record["confianza"] = self.scores
+            record["acciones_moderacion"] = self.moderation_actions
+        if self.category is not None:
+            record["categoria"] = self.category
+        if self.error_type is not None:
+            record["tipo_error"] = self.error_type
+        if self.only_moderation:
+            record["solo_moderacion"] = True
+        line = json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
+        with LOG_LOCK:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as file:
+                file.write(line)

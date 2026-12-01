@@ -1,38 +1,20 @@
-from pydantic import ValidationError
-
-from errors import ContratoInvalidoError
+from response_validator import ResponseValidator
 from support_response import SupportResponse
 
 
 class ResponseHandler:
-    """Obtiene una respuesta válida, repitiendo solo si falla la validación."""
+    """Conecta el router de soporte con el validador compartido."""
 
-    def __init__(self, router):
+    def __init__(self, router, max_intentos: int = 3, retry_base_seconds: float = 1, retry_max_seconds: float = 8):
         self.router = router
-        self.max_intentos = 3
+        self.max_intentos = max_intentos
+        self.retry_base_seconds = retry_base_seconds
+        self.retry_max_seconds = retry_max_seconds
 
     def obtener_respuesta_validada(self, messages, parameters) -> SupportResponse:
-        errores_previos = ""
-        mensajes_actuales = messages.copy()
-
-        # El límite incluye la primera llamada al proveedor.
-        for intento in range(1, self.max_intentos + 1):
-            answer = self.router.ask(mensajes_actuales, parameters)
-
-            try:
-                return SupportResponse.model_validate_json(answer)
-            except ValidationError as error:
-                errores_previos += f"Intento {intento}: {error}\n\n"
-                mensajes_actuales = messages.copy()
-                mensajes_actuales.append({
-                    "role": "user",
-                    "content": (
-                        f"Estos fueron los errores de tus respuestas anteriores:\n{errores_previos}\n"
-                        "Corregilos y devolvé únicamente el JSON con los cuatro campos del contrato."
-                    ),
-                })
-
-        raise ContratoInvalidoError(
-            f"Se agotaron los {self.max_intentos} intentos. "
-            f"La respuesta del modelo no cumple el contrato:\n{errores_previos}"
+        validator = ResponseValidator(self.max_intentos, self.retry_base_seconds, self.retry_max_seconds)
+        return validator.request_and_validate(
+            lambda current_messages: self.router.ask(current_messages, parameters),
+            messages,
+            SupportResponse,
         )

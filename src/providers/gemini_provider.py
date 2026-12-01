@@ -2,6 +2,7 @@ from google import genai
 from google.genai import types
 
 from .base import Provider
+from errors import RespuestaVaciaError
 
 
 def adaptar_mensajes_gemini(messages: list[dict[str, str]]) -> tuple[str, list[types.Content]]:
@@ -38,7 +39,7 @@ class GeminiProvider(Provider):
 
     def _crear_cliente(self):
         api_key = self.leer_variable_entorno("GEMINI_API_KEY")
-        self.model = self.leer_variable_entorno("GEMINI_MODEL_ID")
+        self.model = self.model_override or self.leer_variable_entorno("GEMINI_MODEL_ID")
         # attempts=1 desactiva los reintentos internos del SDK.
         http_options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
         return genai.Client(api_key=api_key, http_options=http_options)
@@ -59,6 +60,6 @@ class GeminiProvider(Provider):
 
     def _obtener_texto(self, response) -> str:
         if not response.text:
-            raise RuntimeError("Gemini no devolvió texto para este prompt.")
+            raise RespuestaVaciaError("Gemini no devolvió texto para este prompt.")
 
         return response.text
