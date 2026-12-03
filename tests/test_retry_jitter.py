@@ -24,7 +24,10 @@ from router import Router
 from support_response import SupportResponse
 
 
-VALID_RESPONSE = json.dumps({"answer": "Necesitamos conocer el mensaje de error.", "category": "account"})
+VALID_RESPONSE = json.dumps({
+    "answer": "Necesitamos conocer el mensaje de error.", "confidence": 0.85,
+    "category": "account", "actions": ["Solicitar el mensaje de error sin datos personales."],
+})
 
 
 class JitterTests(unittest.TestCase):

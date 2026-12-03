@@ -21,9 +21,15 @@ El contrato validado tiene estos cuatro campos obligatorios:
 | Campo | Significado |
 | --- | --- |
 | `answer` | Respuesta propuesta para la consulta. |
-| `confidence` | Confianza informada por el modelo; no garantiza exactitud. |
+| `confidence` | Confianza declarada por el modelo en la categoría elegida, entre 0 y 1; no garantiza exactitud. |
 | `category` | Una de `billing`, `technical`, `account`, `other`. |
 | `actions` | Lista de acciones sugeridas para el agente humano. |
+
+El log de consultas guarda `confidence` y `actions` para las respuestas aprobadas.
+Los puntajes de seguridad se guardan como `scores_moderacion`, con el detalle de
+entrada y salida; `accion` y `acciones_moderacion` conservan las decisiones
+Allow, Flag o Block. Las líneas históricas del log no se reescriben.
+El runner de evals también conserva los dos campos nuevos en sus resultados.
 
 ## Instalación
 
@@ -196,7 +202,7 @@ La clasificación se imprime sin incluir el texto recibido ni las credenciales.
 Esta llamada solo modera la consulta del usuario; no evalúa las reglas del YAML
 ni las respuestas generadas por el asistente.
 
-La plantilla activa `support_prompt_v6.yaml` contiene todo el texto del prompt,
+La plantilla activa `support_prompt_v7.yaml` contiene todo el texto del prompt,
 incluidas las etiquetas `<REGLAS>`, `<USUARIO>` y `<CONTEXTO>`, sus cierres y las
 instrucciones de seguridad. El builder solo valida la entrada y completa
 `{consulta}` y `{contexto}`. Para editar las reglas o los bloques, editá ese YAML.
@@ -290,9 +296,9 @@ valida la respuesta y, si Pydantic la rechaza, agrega los errores a la siguiente
 consulta hasta obtener una respuesta válida o agotar el límite.
 
 Los contratos siguen separados porque los scores de moderación y los campos de
-soporte tienen estructuras distintas. Cuando se agregue el moderador de salida,
-podrá usar el mismo validador con el contrato que corresponda. Ese moderador
-todavía no está implementado.
+soporte tienen estructuras distintas. El moderador de salida también usa el
+validador compartido y revisa el texto de `answer` y `actions` antes de mostrar
+el JSON completo. La confianza numérica no se envía al moderador.
 
 `src/support_response.py` define `Category`, con las cuatro categorías válidas,
 y `SupportResponse`, que hereda de `BaseModel`.
@@ -300,9 +306,12 @@ y `SupportResponse`, que hereda de `BaseModel`.
 Las reglas actuales son:
 
 - `answer`: texto con al menos un carácter.
-- `confidence`: número entre 0 y 1; no se aceptan textos como `"0.8"` ni booleanos.
+- `confidence`: confianza en la categoría elegida, como número finito entre 0 y 1;
+  no se aceptan textos como `"0.8"` ni booleanos. No es un score de moderación
+  ni una probabilidad calibrada de acierto.
 - `category`: `billing`, `technical`, `account` u `other`.
-- `actions`: lista de textos, que puede estar vacía.
+- `actions`: lista de pasos sugeridos para el agente humano, que puede estar vacía.
+  No representa Allow, Flag o Block ni acciones ya realizadas.
 - Los cuatro campos son obligatorios y no se aceptan campos adicionales.
 
 `main.py` crea el manejador y le pide una respuesta validada:
@@ -320,7 +329,7 @@ Si se agota el límite, se informa el error sin presentar un resultado válido.
 `model_dump_json` convierte el objeto validado en texto JSON para mostrarlo.
 Estos métodos están documentados en la [guía de modelos de Pydantic](https://docs.pydantic.dev/latest/concepts/models/).
 
-La plantilla activa `support_prompt_v6.yaml` pide los cuatro campos. Su límite
+La plantilla activa `support_prompt_v7.yaml` pide los cuatro campos. Su límite
 es de 400 tokens, en lugar de los 50 de v4, para permitir una respuesta completa.
 Las versiones anteriores se conservan para comparación y seguirán siendo rechazadas
 si el modelo devuelve únicamente `category`.

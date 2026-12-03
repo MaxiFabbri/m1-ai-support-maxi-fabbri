@@ -13,17 +13,17 @@ from sanitizer import sanitize_user
 
 
 class OutputModerator:
-    """Evalúa solo answer mediante un modelo de conversación independiente."""
+    """Evalúa el texto de answer y actions antes de mostrar la respuesta."""
 
     def __init__(self, config, support_router):
         self.config = config
         self.support_router = support_router
         self.last_usage = None
 
-    def moderate(self, answer: str, thresholds: dict, *, query_log: QueryLog | None = None) -> dict:
+    def moderate(self, response_text: str, thresholds: dict, *, query_log: QueryLog | None = None) -> dict:
         if query_log is not None:
             query_log.set_stage("sanitizacion_salida")
-        if not answer.strip() or not sanitize_user(answer):
+        if not response_text.strip() or not sanitize_user(response_text):
             if query_log is not None:
                 query_log.action = "Block"
             raise RuntimeError("Respuesta bloqueada por el control local de seguridad.")
@@ -41,7 +41,7 @@ class OutputModerator:
         if provider == support_provider and model_id == support_model:
             raise ValueError("El evaluador debe usar otro modelo. Cambiá OUTPUT_MODERATION_MODEL_ID o OUTPUT_MODERATION_PROVIDER.")
 
-        builder = PromptBuilder(answer, self.config.output_moderation_prompt_path)
+        builder = PromptBuilder(response_text, self.config.output_moderation_prompt_path)
         judge = Router(self.config, provider, model_id=model_id)
         try:
             validated = ResponseValidator(

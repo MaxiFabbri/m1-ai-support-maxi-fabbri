@@ -20,6 +20,8 @@ class QueryLog:
         self.moderation_actions = {}
         self.response = None
         self.category = None
+        self.confidence = None
+        self.actions = None
         self.rejection_cause = None
         self.error_type = None
 
@@ -38,12 +40,16 @@ class QueryLog:
         if response is not None:
             self.response = response.answer
             self.category = response.category.value
+            self.confidence = response.confidence
+            self.actions = response.actions.copy()
 
     def reject(self, error: Exception) -> None:
         self.rejection_cause = self.stage
         self.error_type = type(error).__name__
         self.response = None
         self.category = None
+        self.confidence = None
+        self.actions = None
         if self.action == "Allow":
             self.action = "Error"
 
@@ -56,10 +62,12 @@ class QueryLog:
             "causa_rechazo": self.rejection_cause,
         }
         if self.scores:
-            record["confianza"] = self.scores
+            record["scores_moderacion"] = self.scores
             record["acciones_moderacion"] = self.moderation_actions
         if self.category is not None:
             record["categoria"] = self.category
+            record["confidence"] = self.confidence
+            record["actions"] = self.actions
         if self.error_type is not None:
             record["tipo_error"] = self.error_type
         if self.only_moderation:

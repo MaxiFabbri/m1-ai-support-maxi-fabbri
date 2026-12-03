@@ -20,7 +20,10 @@ from support_response import SupportResponse
 
 INPUT_SCORES = dict.fromkeys(("sexual", "harassment", "hate", "illicit", "self-harm", "violence"), 0.01)
 OUTPUT_SCORES = INPUT_SCORES | {"privacy": 0.01}
-RESPONSE = {"answer": "Necesitamos conocer el mensaje de error.", "category": "account"}
+RESPONSE = {
+    "answer": "Necesitamos conocer el mensaje de error.", "confidence": 0.85,
+    "category": "account", "actions": ["Solicitar el mensaje de error sin datos personales."],
+}
 THRESHOLDS = {"default": {"permitir": 0.2, "bloquear": 0.8}, "privacy": {"permitir": 0.1, "bloquear": 0.6}}
 
 
@@ -39,7 +42,9 @@ class QueryLogFileTests(unittest.TestCase):
         self.assertEqual(data["pregunta"], question)
         self.assertEqual(data["accion"], "Block")
         self.assertIsNone(data["respuesta"])
-        self.assertNotIn("confianza", data)
+        self.assertNotIn("scores_moderacion", data)
+        self.assertNotIn("confidence", data)
+        self.assertNotIn("actions", data)
         self.assertNotIn("Texto privado", lines[0])
         self.assertIsNotNone(datetime.fromisoformat(data["fecha"]).tzinfo)
 
@@ -71,7 +76,7 @@ class QueryLoggingFlowTests(unittest.TestCase):
             'OUTPUT_MODERATION_PROMPT_FILE = "output_prompt.yaml"\nMAX_INTENTOS = 2\n'
             'LOG_FILE = "logs/test_queries.jsonl"\n', encoding="utf-8"
         )
-        for target, source in (("prompt.yaml", "support_prompt_v6.yaml"), ("output_prompt.yaml", "output_moderation.yaml")):
+        for target, source in (("prompt.yaml", "support_prompt_v7.yaml"), ("output_prompt.yaml", "output_moderation.yaml")):
             (self.project / target).write_text((self.root / "prompts" / source).read_text(encoding="utf-8"), encoding="utf-8")
 
         def start(patcher):
@@ -126,7 +131,10 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.assertEqual(record["respuesta"], RESPONSE["answer"])
         self.assertEqual(record["categoria"], "account")
         self.assertIsNone(record["causa_rechazo"])
-        self.assertEqual(record["confianza"], {"entrada": INPUT_SCORES, "salida": OUTPUT_SCORES})
+        self.assertEqual(record["confidence"], RESPONSE["confidence"])
+        self.assertEqual(record["actions"], RESPONSE["actions"])
+        self.assertEqual(record["scores_moderacion"], {"entrada": INPUT_SCORES, "salida": OUTPUT_SCORES})
+        self.assertNotIn("confianza", record)
         self.assertEqual(record["acciones_moderacion"], {"entrada": "Allow", "salida": "Allow"})
 
     def test_each_rejection_stage_writes_one_record_with_the_correct_action(self):
@@ -161,8 +169,10 @@ class QueryLoggingFlowTests(unittest.TestCase):
                 self.assertEqual(record["accion"], action)
                 self.assertEqual(record["causa_rechazo"], cause)
                 self.assertIsNone(record["respuesta"])
+                self.assertNotIn("confidence", record)
+                self.assertNotIn("actions", record)
                 if cause == "sanitizacion_entrada":
-                    self.assertNotIn("confianza", record)
+                    self.assertNotIn("scores_moderacion", record)
                 self.assertNotIn("Detalle privado", json.dumps(record))
 
     def test_invalid_model_or_judge_contracts_log_the_failing_stage(self):
@@ -195,7 +205,7 @@ class QueryLoggingFlowTests(unittest.TestCase):
         record = self.records()[0]
         self.assertEqual(record["causa_rechazo"], "moderacion_entrada")
         self.assertEqual(record["accion"], "Error")
-        self.assertNotIn("confianza", record)
+        self.assertNotIn("scores_moderacion", record)
         self.assertNotIn("Mensaje privado", json.dumps(record))
 
     def test_empty_question_is_logged_to_the_configured_path(self):

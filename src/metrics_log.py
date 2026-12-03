@@ -11,9 +11,9 @@ class MetricsLog:
     calcula costos. Cada consulta debe crear su instancia y llamar save una vez.
     """
 
-    def __init__(self, path: Path | None = None, *, request_id: str | None = None):
+    def __init__(self, request_id: str | None = None):
         project_dir = Path(__file__).resolve().parent.parent
-        self.path = Path(path) if path is not None else project_dir / "data" / "metrics.jsonl"
+        self.path = project_dir / "data" / "metrics.jsonl"
         self.request_id = request_id if request_id is not None else str(uuid4())
         self.timestamp = datetime.now(timezone.utc).isoformat()
         self.status = "pending"

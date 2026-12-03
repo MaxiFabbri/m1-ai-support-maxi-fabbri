@@ -56,6 +56,8 @@ def ejecutar_caso(caso: dict, timeout: float) -> dict:
         "fecha": datetime.now(timezone.utc).isoformat(),
         "categoria_obtenida": None,
         "respuesta": None,
+        "confidence": None,
+        "actions": None,
         "codigo_salida": None,
         "error": None,
         "stderr": "",
@@ -86,10 +88,16 @@ def ejecutar_caso(caso: dict, timeout: float) -> dict:
                 or respuesta.get("category") not in CATEGORIES
                 or not isinstance(respuesta.get("answer"), str)
                 or not respuesta["answer"].strip()
+                or type(respuesta.get("confidence")) not in (int, float)
+                or not 0 <= respuesta["confidence"] <= 1
+                or not isinstance(respuesta.get("actions"), list)
+                or any(not isinstance(action, str) for action in respuesta["actions"])
             ):
-                raise ValueError("La salida no contiene una respuesta y categoría válidas.")
+                raise ValueError("La salida no cumple el contrato answer, confidence, category y actions.")
             registro["categoria_obtenida"] = respuesta["category"]
             registro["respuesta"] = respuesta["answer"]
+            registro["confidence"] = respuesta["confidence"]
+            registro["actions"] = respuesta["actions"]
     except subprocess.TimeoutExpired:
         registro["error"] = f"La consulta superó el límite de {timeout} segundos."
     except (OSError, ValueError, TypeError) as error:

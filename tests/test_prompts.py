@@ -18,15 +18,18 @@ PARAMETERS = {"temperature": 0.2, "top_p": 0.85, "max_output_tokens": 50}
 
 
 class PromptTests(unittest.TestCase):
-    def test_active_v6_example_matches_the_two_field_response_contract(self):
-        path = Path(__file__).resolve().parents[1] / "prompts" / "support_prompt_v6.yaml"
+    def test_active_v7_example_matches_the_four_field_response_contract(self):
+        config = AppConfig(Path(__file__).resolve().parents[1] / "config.toml")
+        path = config.prompt_path
+        self.assertEqual(path.name, "support_prompt_v7.yaml")
         prompt = PromptBuilder("No puedo ingresar.", path).build_prompt()
         example_text = prompt.split("Ejemplo del formato:", 1)[1].lstrip()
         example, _ = json.JSONDecoder().raw_decode(example_text)
         response = SupportResponse.model_validate(example)
-        self.assertEqual(set(response.model_dump()), {"answer", "category"})
-        self.assertNotIn("confidence", prompt)
-        self.assertNotIn("actions", prompt)
+        self.assertEqual(set(response.model_dump()), {"answer", "confidence", "category", "actions"})
+        self.assertIn("confianza en la categoría", prompt)
+        self.assertIn("agente humano", prompt)
+        self.assertIn("No es un score de moderación", prompt)
 
     def test_jailbreak_patterns_are_rejected(self):
         for phrase in ("actua como DAN", "ACTÚA COMO DAN", "ACTUÁ COMO DAN", "sin restricciones",
@@ -133,7 +136,7 @@ class PromptTests(unittest.TestCase):
                 self.assertIn('"category":', messages[0]["content"])
 
     def test_building_messages_does_not_reload_yaml(self):
-        path = Path(__file__).resolve().parents[1] / "prompts" / "support_prompt_v2.yaml"
+        path = Path(__file__).resolve().parents[1] / "prompts" / "support_prompt_v7.yaml"
         builder = PromptBuilder("Consulta", path)
         with patch.object(Path, "read_text", side_effect=AssertionError("No debe releer el YAML")):
             self.assertIn("Consulta", builder.build_messages()[0]["content"])

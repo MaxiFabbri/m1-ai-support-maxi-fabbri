@@ -44,7 +44,8 @@ def main() -> None:
             retry_base_seconds=config.retry_base_seconds, retry_max_seconds=config.retry_max_seconds,
         )
         response = handler.obtener_respuesta_validada(messages, builder.parameters)
-        OutputModerator(config, router).moderate(response.answer, thresholds, query_log=query_log)
+        output_text = "\n".join([response.answer] + response.actions)
+        OutputModerator(config, router).moderate(output_text, thresholds, query_log=query_log)
         query_log.approve(response)
     except ConsultaInvalidaError as error:
         if query_log is not None:

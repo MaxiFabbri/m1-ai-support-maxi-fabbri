@@ -24,7 +24,9 @@ class ResponseValidatorTests(unittest.TestCase):
         }
         self.support_data = {
             "answer": "Necesitamos conocer el mensaje de error.",
+            "confidence": 0.85,
             "category": "account",
+            "actions": ["Solicitar el mensaje de error sin datos personales."],
         }
 
     def test_request_retries_with_feedback_until_configured_limit(self):

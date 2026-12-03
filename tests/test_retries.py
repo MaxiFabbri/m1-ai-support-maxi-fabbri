@@ -22,7 +22,9 @@ class ResponseHandlerTests(unittest.TestCase):
         self.addCleanup(sleep_patch.stop)
         self.data = {
             "answer": "Necesitamos conocer el mensaje de error.",
+            "confidence": 0.85,
             "category": "account",
+            "actions": ["Solicitar el mensaje de error sin datos personales."],
         }
         self.valid = json.dumps(self.data)
         self.messages = [{"role": "user", "content": "No puedo ingresar."}]
