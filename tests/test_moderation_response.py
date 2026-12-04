@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from moderation_response import ModerationResponse
+from guardrails.moderation_response import ModerationResponse
 
 
 SAFE_SCORES = dict.fromkeys(("sexual", "harassment", "hate", "illicit", "self-harm", "violence"), 0.01)

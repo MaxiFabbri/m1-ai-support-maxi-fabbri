@@ -1,8 +1,8 @@
 import tomllib
 from pathlib import Path
 
-from model_order import ModelOrder
-from retry import validate_retry_delays
+from llm.model_order import ModelOrder
+from llm.retry import validate_retry_delays
 
 
 class AppConfig:

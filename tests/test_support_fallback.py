@@ -12,10 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from errors import (
     ConsultaInvalidaError, ContratoInvalidoError, PermisoDenegadoError,
 )
-from model_order import ModelOrder
-from query_log import QueryLog
-from response_handler import ResponseHandler
-from router import Router
+from llm.model_order import ModelOrder
+from registros.query_log import QueryLog
+from llm.response_handler import ResponseHandler
+from llm.router import Router
 from support_flow import SupportFlow
 from test_call_handler import api_error
 
@@ -48,7 +48,7 @@ class SupportFallbackTests(unittest.TestCase):
         )
         self.messages = [{"role": "user", "content": "No puedo ingresar."}]
         self.parameters = {"temperature": 0.2, "top_p": 0.85, "max_output_tokens": 400}
-        sleep_patch = patch("response_validator.sleep")
+        sleep_patch = patch("llm.response_validator.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
 

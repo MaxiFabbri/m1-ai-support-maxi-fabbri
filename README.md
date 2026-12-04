@@ -99,6 +99,16 @@ Se conserva la estructura original: clases comunes con `__init__`, herencia,
 métodos, listas y diccionarios. Los mensajes se pasan como una lista de
 diccionarios, los parámetros como un diccionario y la respuesta como texto.
 
+Los archivos se agrupan por responsabilidad:
+
+```text
+src/
+  main.py, support_flow.py, cli.py, config.py, errors.py
+  llm/          # Llamadas, prompts, validación, reintentos y providers/
+  guardrails/   # Sanitización y moderación de entrada y salida
+  registros/    # Logs de consultas, métricas y presentación del consumo
+```
+
 El flujo de una consulta es:
 
 ```text
@@ -123,27 +133,27 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | --- | --- |
 | `src/main.py` | Coordinar los pasos de la aplicación. |
 | `src/support_flow.py` | Implementar cada etapa del flujo y conservar los datos de la consulta. |
-| `src/call_handler.py` | Traducir errores de proveedores y reintentar llamadas de moderación de entrada. |
-| `src/input_moderation.py` | Coordinar la moderación principal y el modelo alternativo de entrada. |
+| `src/llm/call_handler.py` | Traducir errores de proveedores y reintentar llamadas de moderación de entrada. |
+| `src/guardrails/input_moderation.py` | Coordinar la moderación principal y el modelo alternativo de entrada. |
 | `src/cli.py` | Recibir argumentos y mostrar respuestas y errores. |
 | `src/config.py` | Cargar y comprobar las opciones de `config.toml`. |
-| `src/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
-| `src/sanitizer.py` | Devolver si la entrada pasa el control de patrones peligrosos. |
+| `src/llm/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
+| `src/guardrails/sanitizer.py` | Devolver si la entrada pasa el control de patrones peligrosos. |
 | `security_patterns.txt` | Definir los patrones peligrosos, uno por línea. |
-| `src/moderation.py` | Consultar Moderations, mostrar resultados y bloquear consultas marcadas. |
-| `src/moderation_response.py` | Validar con Pydantic el contrato de scores del moderador. |
-| `src/response_validator.py` | Centralizar la validación y los reintentos con feedback para modelos de conversación. |
-| `src/moderation_policy.py` | Leer los umbrales y decidir Allow, Flag o Block según los scores. |
+| `src/guardrails/moderation.py` | Consultar Moderations, mostrar resultados y bloquear consultas marcadas. |
+| `src/guardrails/moderation_response.py` | Validar con Pydantic el contrato de scores del moderador. |
+| `src/llm/response_validator.py` | Centralizar la validación y los reintentos con feedback para modelos de conversación. |
+| `src/guardrails/moderation_policy.py` | Leer los umbrales y decidir Allow, Flag o Block según los scores. |
 | `moderation_thresholds.json` | Editar los límites permitir y bloquear de cada categoría principal y default. |
-| `src/router.py` | Seleccionar el proveedor y delegar una llamada. |
-| `src/response_handler.py` | Conectar el router de soporte con la política de ResponseValidator. |
+| `src/llm/router.py` | Seleccionar el proveedor y delegar una llamada. |
+| `src/llm/response_handler.py` | Conectar el router de soporte con la política de ResponseValidator. |
 | `src/errors.py` | Definir `ConsultaInvalidaError` y `ContratoInvalidoError`, como en el ejemplo de clase. |
-| `src/support_response.py` | Definir los cuatro campos y sus reglas de validación con Pydantic. |
-| `src/providers/base.py` | Definir `ask` y compartir la lectura de variables de entorno. |
-| `src/providers/gemini_provider.py` | Consultar Gemini. |
-| `src/providers/openai_provider.py` | Consultar OpenAI. |
-| `src/providers/nvidia_provider.py` | Consultar NVIDIA. |
-| `src/usage.py` | Mostrar el consumo original del SDK por stderr. |
+| `src/llm/support_response.py` | Definir los cuatro campos y sus reglas de validación con Pydantic. |
+| `src/llm/providers/base.py` | Definir `ask` y compartir la lectura de variables de entorno. |
+| `src/llm/providers/gemini_provider.py` | Consultar Gemini. |
+| `src/llm/providers/openai_provider.py` | Consultar OpenAI. |
+| `src/llm/providers/nvidia_provider.py` | Consultar NVIDIA. |
+| `src/registros/usage.py` | Mostrar el consumo original del SDK por stderr. |
 
 `PromptBuilder(prompt, prompt_path)` mantiene la forma que veníamos usando.
 Sus métodos separan lectura del YAML, validación de la consulta, validación de
@@ -314,7 +324,7 @@ soporte tienen estructuras distintas. El moderador de salida también usa el
 validador compartido y revisa el texto de `answer` y `actions` antes de mostrar
 el JSON completo. La confianza numérica no se envía al moderador.
 
-`src/support_response.py` define `Category`, con las cuatro categorías válidas,
+`src/llm/support_response.py` define `Category`, con las cuatro categorías válidas,
 y `SupportResponse`, que hereda de `BaseModel`.
 
 Las reglas actuales son:

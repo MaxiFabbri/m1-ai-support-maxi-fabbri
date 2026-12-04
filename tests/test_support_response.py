@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from support_response import SupportResponse
+from llm.support_response import SupportResponse
 
 
 class SupportResponseTests(unittest.TestCase):

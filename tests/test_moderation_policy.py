@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from moderation_policy import evaluate_scores, load_thresholds
+from guardrails.moderation_policy import evaluate_scores, load_thresholds
 
 
 DEFAULT = {"permitir": 0.2, "bloquear": 0.8}

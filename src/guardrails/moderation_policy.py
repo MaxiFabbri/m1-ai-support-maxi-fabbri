@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 
-THRESHOLDS_PATH = Path(__file__).resolve().parent.parent / "moderation_thresholds.json"
+THRESHOLDS_PATH = Path(__file__).resolve().parent.parent.parent / "moderation_thresholds.json"
 
 
 def load_thresholds() -> dict:

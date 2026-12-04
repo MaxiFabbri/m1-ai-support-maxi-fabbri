@@ -9,7 +9,7 @@ from errors import (
     CredencialesInvalidasError, PermisoDenegadoError, LimiteSolicitudesError,
     ErrorConfiguracion, ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from retry import is_transient_error, jitter, TIMEOUT_ERRORS, TRANSPORT_ERRORS
+from llm.retry import is_transient_error, jitter, TIMEOUT_ERRORS, TRANSPORT_ERRORS
 
 
 class CallHandler:

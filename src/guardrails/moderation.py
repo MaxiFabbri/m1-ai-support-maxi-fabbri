@@ -5,10 +5,10 @@ from openai import OpenAI
 
 from config import AppConfig
 from errors import ConsultaInvalidaError, ErrorConfiguracion, RespuestaVaciaError
-from input_moderation import InputModerator
-from moderation_policy import evaluate_scores, load_thresholds
-from query_log import QueryLog
-from sanitizer import sanitize_user
+from guardrails.input_moderation import InputModerator
+from guardrails.moderation_policy import evaluate_scores, load_thresholds
+from registros.query_log import QueryLog
+from guardrails.sanitizer import sanitize_user
 
 
 def moderate_openai(texto: str) -> dict:
@@ -42,7 +42,7 @@ def moderation_middleware(texto: str, thresholds: dict | None = None, *, query_l
     if thresholds is None:
         thresholds = load_thresholds()
     if config is None:
-        config = AppConfig(Path(__file__).resolve().parent.parent / "config.toml")
+        config = AppConfig(Path(__file__).resolve().parent.parent.parent / "config.toml")
     moderator = InputModerator(config)
     validated_response = moderator.moderate(texto, moderate_openai, query_log)
     return apply_moderation_policy(validated_response.scores, thresholds, etapa="entrada", query_log=query_log)

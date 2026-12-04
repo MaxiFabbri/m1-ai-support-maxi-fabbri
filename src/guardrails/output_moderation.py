@@ -3,13 +3,13 @@ import os
 from google.genai.errors import APIError as GeminiAPIError
 from openai import APIError as OpenAIAPIError
 
-from moderation import apply_moderation_policy
-from output_moderation_response import OutputModerationResponse
-from prompt_builder import PromptBuilder
-from query_log import QueryLog
-from response_validator import ResponseValidator
-from router import Router
-from sanitizer import sanitize_user
+from guardrails.moderation import apply_moderation_policy
+from guardrails.output_moderation_response import OutputModerationResponse
+from llm.prompt_builder import PromptBuilder
+from registros.query_log import QueryLog
+from llm.response_validator import ResponseValidator
+from llm.router import Router
+from guardrails.sanitizer import sanitize_user
 
 
 class OutputModerator:

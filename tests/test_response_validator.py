@@ -8,15 +8,15 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from moderation_response import ModerationResponse
+from guardrails.moderation_response import ModerationResponse
 from errors import ContratoInvalidoError
-from response_validator import ResponseValidator
-from support_response import SupportResponse
+from llm.response_validator import ResponseValidator
+from llm.support_response import SupportResponse
 
 
 class ResponseValidatorTests(unittest.TestCase):
     def setUp(self):
-        sleep_patch = patch("response_validator.sleep")
+        sleep_patch = patch("llm.response_validator.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
         self.moderation_data = {

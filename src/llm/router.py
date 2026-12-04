@@ -1,5 +1,5 @@
 from config import AppConfig
-from providers import GeminiProvider, NvidiaProvider, OpenAIProvider
+from llm.providers import GeminiProvider, NvidiaProvider, OpenAIProvider
 
 
 class Router:

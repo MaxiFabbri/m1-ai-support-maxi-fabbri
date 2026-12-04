@@ -12,7 +12,7 @@ class MetricsLog:
     """
 
     def __init__(self, request_id: str | None = None):
-        project_dir = Path(__file__).resolve().parent.parent
+        project_dir = Path(__file__).resolve().parent.parent.parent
         self.path = project_dir / "data" / "metrics.jsonl"
         self.request_id = request_id if request_id is not None else str(uuid4())
         self.timestamp = datetime.now(timezone.utc).isoformat()

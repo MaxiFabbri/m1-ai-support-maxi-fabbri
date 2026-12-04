@@ -5,7 +5,7 @@ from string import Formatter
 import yaml
 
 from errors import ConsultaInvalidaError
-from sanitizer import sanitize_user
+from guardrails.sanitizer import sanitize_user
 
 
 class PromptBuilder:

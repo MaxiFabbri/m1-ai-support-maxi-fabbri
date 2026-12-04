@@ -5,13 +5,13 @@ from dotenv import load_dotenv
 from cli import SupportCLI
 from config import AppConfig
 from errors import ErrorAplicacion
-from moderation import moderation_middleware
-from moderation_policy import load_thresholds
-from output_moderation import OutputModerator
-from prompt_builder import PromptBuilder
-from query_log import QueryLog
-from response_handler import ResponseHandler
-from router import Router
+from guardrails.moderation import moderation_middleware
+from guardrails.moderation_policy import load_thresholds
+from guardrails.output_moderation import OutputModerator
+from llm.prompt_builder import PromptBuilder
+from registros.query_log import QueryLog
+from llm.response_handler import ResponseHandler
+from llm.router import Router
 
 
 class SupportFlow:

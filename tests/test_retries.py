@@ -8,16 +8,16 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from providers.base import Provider
+from llm.providers.base import Provider
 from errors import ContratoInvalidoError, ErrorConfiguracion
-from response_handler import ResponseHandler
-from model_order import ModelOrder
-from router import Router
+from llm.response_handler import ResponseHandler
+from llm.model_order import ModelOrder
+from llm.router import Router
 
 
 class ResponseHandlerTests(unittest.TestCase):
     def setUp(self):
-        sleep_patch = patch("response_validator.sleep")
+        sleep_patch = patch("llm.response_validator.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
         self.data = {
@@ -111,7 +111,7 @@ class ResponseHandlerTests(unittest.TestCase):
                 self.router.ask.assert_called_once()
 
     def test_validation_error_from_sdk_is_not_mistaken_for_response_validation(self):
-        from support_response import SupportResponse
+        from llm.support_response import SupportResponse
 
         try:
             SupportResponse.model_validate_json("{}")
@@ -130,7 +130,7 @@ class RouterTests(unittest.TestCase):
         error = RuntimeError("Error de API")
         provider.ask.side_effect = error
         config = Mock(model_order=ModelOrder(["gemini", "openai", "nvidia"]))
-        with patch("router.GeminiProvider", return_value=provider):
+        with patch("llm.router.GeminiProvider", return_value=provider):
             router = Router(config)
         with self.assertRaises(RuntimeError) as raised:
             router.ask([], {})

@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from config import AppConfig
-from model_order import ModelOrder
-from providers.base import Provider
-from router import Router
+from llm.model_order import ModelOrder
+from llm.providers.base import Provider
+from llm.router import Router
 
 
 class ModelOrderTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class RouterOrderTests(unittest.TestCase):
         self.config = SimpleNamespace(model_order=ModelOrder(["openai", "gemini", "nvidia"]))
         for target, adapter in (("GeminiProvider", self.gemini), ("OpenAIProvider", self.openai),
                                 ("NvidiaProvider", self.nvidia)):
-            patcher = patch(f"router.{target}", return_value=adapter)
+            patcher = patch(f"llm.router.{target}", return_value=adapter)
             patcher.start()
             self.addCleanup(patcher.stop)
 

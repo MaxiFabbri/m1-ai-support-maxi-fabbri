@@ -1,6 +1,6 @@
 from pydantic import field_validator
 
-from moderation_response import ModerationResponse
+from guardrails.moderation_response import ModerationResponse
 
 
 class OutputModerationResponse(ModerationResponse):

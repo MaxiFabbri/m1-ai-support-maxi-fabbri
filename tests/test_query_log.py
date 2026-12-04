@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from main import main
 from config import AppConfig
-from query_log import QueryLog
-from support_response import SupportResponse
+from registros.query_log import QueryLog
+from llm.support_response import SupportResponse
 from test_call_handler import api_error
 
 
@@ -96,12 +96,12 @@ class QueryLoggingFlowTests(unittest.TestCase):
         start(patch("support_flow.load_dotenv"))
         start(patch.dict(os.environ, {"OUTPUT_MODERATION_MODEL_ID": "judge-model"}))
         start(patch("support_flow.load_thresholds", return_value=THRESHOLDS))
-        start(patch("response_validator.sleep"))
-        start(patch("call_handler.sleep"))
-        self.fallback = start(patch("input_moderation.Router")).return_value
-        self.api = start(patch("moderation.moderate_openai"))
+        start(patch("llm.response_validator.sleep"))
+        start(patch("llm.call_handler.sleep"))
+        self.fallback = start(patch("guardrails.input_moderation.Router")).return_value
+        self.api = start(patch("guardrails.moderation.moderate_openai"))
         self.router = start(patch("support_flow.Router")).return_value
-        self.judge = start(patch("output_moderation.Router")).return_value
+        self.judge = start(patch("guardrails.output_moderation.Router")).return_value
         self.router.primary = "gemini"
         self.router.provider_order = ["gemini"]
         self.router.adapters = {"gemini": SimpleNamespace(model="support-model")}

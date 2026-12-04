@@ -11,13 +11,13 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from call_handler import CallHandler
+from llm.call_handler import CallHandler
 from errors import (
     ConsultaInvalidaError, ContratoInvalidoError, CredencialesInvalidasError,
     PermisoDenegadoError, LimiteSolicitudesError, ErrorConfiguracion,
     ProveedorNoDisponibleError, TiempoEsperaAgotadoError, RespuestaVaciaError,
 )
-from moderation_response import ModerationResponse
+from guardrails.moderation_response import ModerationResponse
 
 
 def api_error(status, code=None, headers=None):
@@ -31,7 +31,7 @@ class CallHandlerTests(unittest.TestCase):
     def setUp(self):
         self.config = SimpleNamespace(max_intentos=3, retry_base_seconds=1, retry_max_seconds=8)
         self.handler = CallHandler(self.config)
-        sleep_patch = patch("call_handler.sleep")
+        sleep_patch = patch("llm.call_handler.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
 

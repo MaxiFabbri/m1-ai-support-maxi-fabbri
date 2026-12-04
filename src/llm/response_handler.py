@@ -1,11 +1,11 @@
-from call_handler import CallHandler
+from llm.call_handler import CallHandler
 from errors import (
     ContratoInvalidoError, RespuestaVaciaError, SolicitudFallidaError,
     CredencialesInvalidasError, PermisoDenegadoError, LimiteSolicitudesError,
     ErrorConfiguracion, ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from response_validator import ResponseValidator
-from support_response import SupportResponse
+from llm.response_validator import ResponseValidator
+from llm.support_response import SupportResponse
 
 
 class ResponseHandler:

@@ -16,12 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from config import AppConfig
 from errors import RespuestaVaciaError, SolicitudFallidaError
-from model_order import ModelOrder
-from response_handler import ResponseHandler
-from response_validator import ResponseValidator
-from retry import is_transient_error, jitter
-from router import Router
-from support_response import SupportResponse
+from llm.model_order import ModelOrder
+from llm.response_handler import ResponseHandler
+from llm.response_validator import ResponseValidator
+from llm.retry import is_transient_error, jitter
+from llm.router import Router
+from llm.support_response import SupportResponse
 
 
 VALID_RESPONSE = json.dumps({
@@ -32,10 +32,10 @@ VALID_RESPONSE = json.dumps({
 
 class JitterTests(unittest.TestCase):
     def test_exponential_backoff_adds_small_jitter_and_respects_cap(self):
-        with patch("retry.random.uniform", return_value=0.25) as random:
+        with patch("llm.retry.random.uniform", return_value=0.25) as random:
             self.assertEqual([jitter(attempt, 1, 8) for attempt in range(1, 7)], [1.25, 2.25, 4.25, 8, 8, 8])
             self.assertTrue(all(call.args == (0, 1) for call in random.call_args_list))
-        with patch("retry.random.uniform", return_value=0):
+        with patch("llm.retry.random.uniform", return_value=0):
             self.assertEqual(jitter(3), 4)
         self.assertEqual(jitter(5, 0, 0), 0)
 
@@ -44,7 +44,7 @@ class JitterTests(unittest.TestCase):
             error = TimeoutError("Temporal")
             error.retry_after = value
             error.response = SimpleNamespace(headers={"retry-after": "50"})
-            with self.subTest(value=value), patch("retry.random.uniform") as random:
+            with self.subTest(value=value), patch("llm.retry.random.uniform") as random:
                 self.assertEqual(jitter(1, 1, 8, error=error), float(value))
                 random.assert_not_called()
 
@@ -54,7 +54,7 @@ class JitterTests(unittest.TestCase):
         errors = (APIStatusError("Limitado", response=response, body=None),
                   GeminiAPIError(429, {"error": {"code": 429}}, response=response))
         for error in errors:
-            with self.subTest(sdk=type(error).__module__), patch("retry.random.uniform") as random:
+            with self.subTest(sdk=type(error).__module__), patch("llm.retry.random.uniform") as random:
                 self.assertEqual(jitter(1, 1, 8, error=error), 12)
                 random.assert_not_called()
 
@@ -63,7 +63,7 @@ class JitterTests(unittest.TestCase):
         for offset, expected in ((30, 30), (-30, 0)):
             error = TimeoutError("Temporal")
             error.response = SimpleNamespace(headers={"Retry-After": format_datetime(now + timedelta(seconds=offset), usegmt=True)})
-            with self.subTest(offset=offset), patch("retry.datetime") as clock, patch("retry.random.uniform") as random:
+            with self.subTest(offset=offset), patch("llm.retry.datetime") as clock, patch("llm.retry.random.uniform") as random:
                 clock.now.return_value = now
                 self.assertEqual(jitter(1, error=error), expected)
                 random.assert_not_called()
@@ -72,7 +72,7 @@ class JitterTests(unittest.TestCase):
         for value in ("inválido", -1, True, "nan", "inf", "-2", None):
             error = TimeoutError("Temporal")
             error.retry_after = value
-            with self.subTest(value=value), patch("retry.random.uniform", return_value=0.5):
+            with self.subTest(value=value), patch("llm.retry.random.uniform", return_value=0.5):
                 self.assertEqual(jitter(2, error=error), 2.5)
 
     def test_invalid_jitter_parameters_are_rejected(self):
@@ -115,10 +115,10 @@ class JitterTests(unittest.TestCase):
 
 class RetryPolicyTests(unittest.TestCase):
     def setUp(self):
-        sleep_patch = patch("response_validator.sleep")
+        sleep_patch = patch("llm.response_validator.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
-        jitter_patch = patch("response_validator.jitter", return_value=0.25)
+        jitter_patch = patch("llm.response_validator.jitter", return_value=0.25)
         self.jitter = jitter_patch.start()
         self.addCleanup(jitter_patch.stop)
         self.messages = [{"role": "user", "content": "Consulta original"}]
@@ -138,7 +138,7 @@ class RetryPolicyTests(unittest.TestCase):
         response = httpx2.Response(429, headers={"Retry-After": "12"}, request=http_request)
         error = APIStatusError("Limitado", response=response, body=None)
         request = Mock(side_effect=[error, VALID_RESPONSE])
-        with patch("response_validator.jitter", wraps=jitter), patch("retry.random.uniform") as random:
+        with patch("llm.response_validator.jitter", wraps=jitter), patch("llm.retry.random.uniform") as random:
             result = ResponseValidator(2).request_and_validate(request, self.messages, SupportResponse)
         self.assertEqual(result.category, "account")
         self.assertEqual(request.call_count, 2)
@@ -186,7 +186,7 @@ class RetryPolicyTests(unittest.TestCase):
         first, second = Mock(), Mock()
         first.ask.side_effect = [TimeoutError("Temporal"), VALID_RESPONSE]
         config = SimpleNamespace(model_order=ModelOrder(["gemini", "openai"]))
-        with patch("router.GeminiProvider", return_value=first), patch("router.OpenAIProvider", return_value=second):
+        with patch("llm.router.GeminiProvider", return_value=first), patch("llm.router.OpenAIProvider", return_value=second):
             router = Router(config)
             result = ResponseHandler(router, max_intentos=3).obtener_respuesta_validada(self.messages, {})
         self.assertEqual(result.category, "account")

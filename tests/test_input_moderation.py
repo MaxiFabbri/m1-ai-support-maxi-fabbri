@@ -12,11 +12,11 @@ from errors import (
     ConsultaInvalidaError, ContratoInvalidoError,
     PermisoDenegadoError, ProveedorNoDisponibleError,
 )
-from input_moderation import InputModerator
-from moderation import moderation_middleware
-from moderation_response import ModerationResponse
-from prompt_builder import PromptBuilder
-from query_log import QueryLog
+from guardrails.input_moderation import InputModerator
+from guardrails.moderation import moderation_middleware
+from guardrails.moderation_response import ModerationResponse
+from llm.prompt_builder import PromptBuilder
+from registros.query_log import QueryLog
 from test_call_handler import api_error
 
 
@@ -33,10 +33,10 @@ class InputModerationTests(unittest.TestCase):
         self.config.retry_max_seconds = 0
         self.log = QueryLog("Consulta normal", self.root / "unused.jsonl")
         self.primary = Mock(return_value={"scores": SAFE_SCORES})
-        sleep_patch = patch("call_handler.sleep")
+        sleep_patch = patch("llm.call_handler.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
-        router_patch = patch("input_moderation.Router")
+        router_patch = patch("guardrails.input_moderation.Router")
         self.factory = router_patch.start()
         self.router = self.factory.return_value
         self.router.ask.return_value = json.dumps({"scores": SAFE_SCORES})
@@ -111,7 +111,7 @@ class InputModerationTests(unittest.TestCase):
 
     def test_primary_refusals_are_not_retried_with_another_model(self):
         for score in (0.2, 0.9):
-            with self.subTest(score=score), patch("moderation.moderate_openai", return_value={
+            with self.subTest(score=score), patch("guardrails.moderation.moderate_openai", return_value={
                 "scores": SAFE_SCORES | {"violence": score},
             }) as primary:
                 with self.assertRaises(ConsultaInvalidaError):
@@ -123,7 +123,7 @@ class InputModerationTests(unittest.TestCase):
         for score, expected in ((0.2, "Flag"), (0.9, "Block")):
             self.router.ask.reset_mock()
             self.router.ask.return_value = json.dumps({"scores": SAFE_SCORES | {"violence": score}})
-            with self.subTest(score=score), patch("moderation.moderate_openai", side_effect=api_error(401)):
+            with self.subTest(score=score), patch("guardrails.moderation.moderate_openai", side_effect=api_error(401)):
                 with self.assertRaises(ConsultaInvalidaError):
                     moderation_middleware("Consulta normal", THRESHOLDS, config=self.config, query_log=self.log)
                 self.assertEqual(self.log.action, expected)

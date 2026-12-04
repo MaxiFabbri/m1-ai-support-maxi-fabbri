@@ -9,9 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from config import AppConfig
 from errors import ConsultaInvalidaError
-from prompt_builder import PromptBuilder
-from sanitizer import sanitize_user
-from support_response import SupportResponse
+from llm.prompt_builder import PromptBuilder
+from guardrails.sanitizer import sanitize_user
+from llm.support_response import SupportResponse
 
 
 PARAMETERS = {"temperature": 0.2, "top_p": 0.85, "max_output_tokens": 50}
