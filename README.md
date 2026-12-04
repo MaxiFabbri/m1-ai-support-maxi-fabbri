@@ -67,6 +67,7 @@ PROMPT_FILE = "prompts/support_prompt_v1.yaml"
 MAX_INTENTOS = 3
 INPUT_MODERATION_FALLBACK_PROVIDER = "gemini"
 INPUT_MODERATION_PROMPT_FILE = "prompts/input_moderation.yaml"
+OUTPUT_MODERATION_PROVIDERS = ["openai", "nvidia", "gemini"]
 ```
 
 `AppConfig` resuelve la ruta del YAML respecto de `config.toml`. Los parámetros
@@ -133,8 +134,9 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | --- | --- |
 | `src/main.py` | Coordinar los pasos de la aplicación. |
 | `src/support_flow.py` | Implementar cada etapa del flujo y conservar los datos de la consulta. |
-| `src/llm/call_handler.py` | Traducir errores de proveedores y reintentar llamadas de moderación de entrada. |
+| `src/llm/call_handler.py` | Traducir errores y compartir el criterio de reintento entre soporte y moderación. |
 | `src/guardrails/input_moderation.py` | Coordinar la moderación principal y el modelo alternativo de entrada. |
+| `src/guardrails/output_moderation.py` | Moderar answer y actions, cambiando de evaluador ante fallos técnicos. |
 | `src/cli.py` | Recibir argumentos y mostrar respuestas y errores. |
 | `src/config.py` | Cargar y comprobar las opciones de `config.toml`. |
 | `src/llm/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
@@ -415,8 +417,8 @@ modelo y el tipo de error, o `null` cuando entregó una respuesta válida. No gu
 mensajes privados del SDK. El router queda apuntando al proveedor que respondió,
 para mostrar su consumo y aplicar el guardrail de salida a esa respuesta.
 El evaluador de salida debe seguir usando un modelo distinto al de soporte.
-Si soporte llega al proveedor del evaluador y comparten el mismo `MODEL_ID`,
-configurá `OUTPUT_MODERATION_MODEL_ID` con otro modelo antes de ejecutar el flujo.
+Si un candidato comparte proveedor y `MODEL_ID` con el modelo que respondió,
+se omite sin llamarlo y se continúa con el siguiente evaluador configurado.
 Una decisión Flag/Block de salida detiene la consulta sin reiniciar la generación.
 
 La moderación de entrada usa `CallHandler` con `MAX_INTENTOS` como límite total
@@ -441,8 +443,38 @@ categorías del contrato de entrada y mantiene la consulta como dato no confiabl
 Puede ser Gemini o NVIDIA, con credenciales diferentes a OpenAI. Si falla también,
 el error final conserva su tipo. El log guarda `moderacion_entrada_alternativa`
 con el proveedor elegido y el tipo de error principal, sin copiar el error privado
-del SDK. Entrada y soporte comparten la clasificación y el criterio de reintento
-de `CallHandler`. La moderación de salida conserva su flujo actual.
+del SDK. Entrada, soporte y salida comparten la clasificación y el criterio de
+reintento de `CallHandler`.
+
+La moderación de salida evalúa el texto de `answer` y `actions` en una misma
+llamada. `confidence` y `category` se validan con Pydantic y no se envían al
+moderador. Todos los evaluadores reutilizan `prompts/output_moderation.yaml`
+y deben devolver los siete scores, incluido `privacy`.
+
+`OUTPUT_MODERATION_PROVIDERS` define el orden de evaluadores, uno por proveedor,
+igual que `LLM_PROVIDERS` para soporte. Reemplaza la opción singular
+`OUTPUT_MODERATION_PROVIDER`. `OUTPUT_MODERATION_MODEL_ID` permite indicar un
+modelo específico solamente para el primer evaluador. Si está vacío, se usa el
+`MODEL_ID` de ese proveedor; los siguientes usan su propio `MODEL_ID`.
+
+Cada evaluador tiene su propio límite `MAX_INTENTOS`. Credenciales, permisos o
+configuración rechazados pasan al siguiente sin repetir la llamada. Los fallos
+temporales, respuestas vacías o scores inválidos se reintentan con backoff antes
+de pasar al siguiente. Se conserva el texto a moderar, sin agregarle feedback de
+las respuestas anteriores. Con tres evaluadores y tres intentos hay como máximo
+nueve llamadas de moderación de salida; los modelos omitidos no consumen llamadas.
+
+Una decisión válida Flag o Block detiene la consulta, sin probar otro evaluador.
+Si ningún modelo independiente puede evaluar la salida, se devuelve un error
+tipado sin mostrar la respuesta generada. El último error técnico se conserva
+aunque un candidato posterior se omita por coincidir con el modelo de soporte.
+Si todos coinciden, se informa `ErrorConfiguracion`.
+
+El log guarda `modelos_moderacion_salida`, con el proveedor, modelo y tipo de
+error de cada candidato, o `null` cuando entregó scores válidos. Los candidatos
+que coinciden con soporte se registran como `ErrorConfiguracion`, sin enviarles
+el texto. Las decisiones Allow/Flag/Block se conservan por separado en
+`acciones_moderacion`; los errores privados del SDK no se copian al log.
 
 Las pruebas usan respuestas simuladas. La calidad del prompt alternativo y sus
 scores con los umbrales actuales todavía deben evaluarse con modelos reales.
@@ -465,9 +497,8 @@ Cada error propio hereda de ella y declara su `status_code` en un solo lugar:
 | `ProveedorNoDisponibleError` | 503 | El servicio del proveedor no está disponible. |
 | `TiempoEsperaAgotadoError` | 504 | El proveedor no respondió dentro del tiempo permitido. |
 
-`CallHandler` convierte los errores de los SDK a estos tipos tanto en la moderación
-de entrada como en el modelo de soporte. La moderación de salida conserva su
-manejo anterior.
+`CallHandler` convierte los errores de los SDK a estos tipos en la moderación
+de entrada, el modelo de soporte y la moderación de salida.
 
 Las capas que detectan el problema usan `raise`. `main.py` captura el fallo y lo
 delega a `SupportFlow.mostrar_error`, que registra el rechazo y llama a

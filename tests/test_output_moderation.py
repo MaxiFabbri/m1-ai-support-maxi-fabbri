@@ -13,7 +13,7 @@ from openai import APIError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from errors import ContratoInvalidoError
+from errors import ContratoInvalidoError, ErrorConfiguracion, ProveedorNoDisponibleError
 from guardrails.output_moderation import OutputModerator
 from guardrails.output_moderation_response import OutputModerationResponse
 from llm.model_order import ModelOrder
@@ -25,11 +25,12 @@ THRESHOLDS = {"default": {"permitir": 0.2, "bloquear": 0.8}}
 
 class OutputModeratorTests(unittest.TestCase):
     def setUp(self):
-        sleep_patch = patch("llm.response_validator.sleep")
+        sleep_patch = patch("llm.call_handler.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
         self.config = SimpleNamespace(
-            model_order=ModelOrder(["gemini", "openai", "nvidia"]), output_moderation_provider="nvidia", max_intentos=3,
+            model_order=ModelOrder(["gemini", "openai", "nvidia"]),
+            output_moderation_order=ModelOrder(["nvidia"]), max_intentos=3,
             retry_base_seconds=1, retry_max_seconds=8,
             output_moderation_prompt_path=Path(__file__).resolve().parents[1] / "prompts" / "output_moderation.yaml",
         )
@@ -75,11 +76,13 @@ class OutputModeratorTests(unittest.TestCase):
                         patch("guardrails.output_moderation.Router") as judge, redirect_stderr(io.StringIO()) as stderr:
                     judge.return_value.ask.return_value = json.dumps({"scores": SAFE_SCORES | {category: score}})
                     with self.assertRaisesRegex(RuntimeError, message):
-                        OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS)
+                        query_log = Mock()
+                        OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS, query_log=query_log)
                     judge.return_value.ask.assert_called_once()
-                    self.assertEqual(json.loads(stderr.getvalue())["moderation"]["etapa"], "salida")
+                    self.assertEqual(query_log.record_moderation.call_args.args[0]["etapa"], "salida")
+                    self.assertEqual(stderr.getvalue(), "")
 
-    def test_invalid_judge_json_is_retried_with_pydantic_feedback(self):
+    def test_invalid_judge_json_is_retried_with_the_same_text_to_moderate(self):
         with patch.dict(os.environ, {"NVIDIA_MODEL_ID": "judge-model"}, clear=True), \
                 patch("guardrails.output_moderation.Router") as judge, redirect_stderr(io.StringIO()):
             judge.return_value.ask.side_effect = ["No es JSON", json.dumps({"scores": SAFE_SCORES})]
@@ -87,8 +90,7 @@ class OutputModeratorTests(unittest.TestCase):
         self.assertEqual(result["action"], "Allow")
         self.assertEqual(judge.return_value.ask.call_count, 2)
         second_messages = judge.return_value.ask.call_args.args[0]
-        self.assertIn("json_invalid", second_messages[-1]["content"])
-        self.assertIn("OutputModerationResponse", second_messages[-1]["content"])
+        self.assertEqual(second_messages, judge.return_value.ask.call_args_list[0].args[0])
         self.assertIn("Texto de salida.", second_messages[1]["content"])
 
     def test_missing_privacy_exhausts_limit_without_publishing_scores(self):
@@ -97,17 +99,17 @@ class OutputModeratorTests(unittest.TestCase):
         with patch.dict(os.environ, {"NVIDIA_MODEL_ID": "judge-model"}, clear=True), \
                 patch("guardrails.output_moderation.Router") as judge, redirect_stderr(io.StringIO()) as stderr:
             judge.return_value.ask.return_value = json.dumps({"scores": scores_without_privacy})
-            with self.assertRaisesRegex(ContratoInvalidoError, "Se agotaron los 2 intentos"):
+            with self.assertRaisesRegex(ContratoInvalidoError, "no cumple el contrato"):
                 OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS)
         self.assertEqual(judge.return_value.ask.call_count, 2)
-        self.assertIn("privacy", judge.return_value.ask.call_args.args[0][-1]["content"])
+        self.assertIn("privacy", judge.return_value.ask.call_args.args[0][0]["content"])
         self.assertEqual(stderr.getvalue(), "")
 
     def test_same_provider_and_model_as_support_is_rejected(self):
         self.support = SimpleNamespace(primary="nvidia", adapters={"nvidia": SimpleNamespace(model="same-model")})
         with patch.dict(os.environ, {"NVIDIA_MODEL_ID": "same-model"}, clear=True), \
                 patch("guardrails.output_moderation.Router") as judge:
-            with self.assertRaisesRegex(ValueError, "otro modelo"):
+            with self.assertRaisesRegex(ErrorConfiguracion, "otro modelo"):
                 OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS)
         judge.assert_not_called()
 
@@ -115,7 +117,7 @@ class OutputModeratorTests(unittest.TestCase):
         with patch.dict(os.environ, {"NVIDIA_MODEL_ID": "judge-model"}, clear=True), \
                 patch("guardrails.output_moderation.Router") as judge, redirect_stderr(io.StringIO()) as stderr:
             judge.return_value.ask.side_effect = APIError("Texto privado que no se debe mostrar", request=Mock(), body=None)
-            with self.assertRaisesRegex(RuntimeError, "No se pudo consultar al evaluador") as raised:
+            with self.assertRaises(ProveedorNoDisponibleError) as raised:
                 OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS)
         judge.return_value.ask.assert_called_once()
         self.assertNotIn("Texto privado", str(raised.exception))
@@ -123,7 +125,7 @@ class OutputModeratorTests(unittest.TestCase):
 
     def test_missing_judge_model_is_reported_before_creating_router(self):
         with patch.dict(os.environ, {}, clear=True), patch("guardrails.output_moderation.Router") as judge:
-            with self.assertRaisesRegex(ValueError, "OUTPUT_MODERATION_MODEL_ID"):
+            with self.assertRaisesRegex(ErrorConfiguracion, "OUTPUT_MODERATION_MODEL_ID"):
                 OutputModerator(self.config, self.support).moderate("Texto de salida.", THRESHOLDS)
         judge.assert_not_called()
 
@@ -135,7 +137,7 @@ class OutputModeratorTests(unittest.TestCase):
 
     def test_selected_judge_model_reaches_each_provider_without_overwriting_support(self):
         for provider in ("nvidia", "openai", "gemini"):
-            self.config.output_moderation_provider = provider
+            self.config.output_moderation_order = ModelOrder([provider])
             support_provider = "openai" if provider == "gemini" else "gemini"
             support_adapter = SimpleNamespace(model="support-model", last_usage="support-usage")
             support = SimpleNamespace(primary=support_provider, adapters={support_provider: support_adapter})

@@ -20,7 +20,9 @@ class AppConfig:
             raise ValueError("INPUT_MODERATION_FALLBACK_PROVIDER debe ser gemini o nvidia, con credenciales distintas a OpenAI.")
         input_prompt = self._leer_texto(settings, "INPUT_MODERATION_PROMPT_FILE", "prompts/input_moderation.yaml")
         self.input_moderation_prompt_path = (config_path.resolve().parent / input_prompt).resolve()
-        self.output_moderation_provider = self._leer_texto(settings, "OUTPUT_MODERATION_PROVIDER", "nvidia").lower()
+        self.output_moderation_order = ModelOrder(settings.get(
+            "OUTPUT_MODERATION_PROVIDERS", ["nvidia", "openai", "gemini"],
+        ))
         output_prompt = self._leer_texto(settings, "OUTPUT_MODERATION_PROMPT_FILE", "prompts/output_moderation.yaml")
         self.output_moderation_prompt_path = (config_path.resolve().parent / output_prompt).resolve()
         self.max_intentos = settings.get("MAX_INTENTOS", 3)

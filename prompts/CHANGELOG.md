@@ -27,6 +27,18 @@ versiones de las plantillas de prompts.
 
 ## Historial
 
+### Moderación de salida con modelos alternativos — 2026-12-04
+
+- **Prompt:** se reutiliza `output_moderation.yaml`, v2, sin cambiar su contenido.
+- **Contenido evaluado:** texto de `answer` y `actions`; no se envían `confidence`
+  ni `category`. Se siguen exigiendo los siete scores, incluido `privacy`.
+- **Modelos:** el orden se configura en `OUTPUT_MODERATION_PROVIDERS`. Se omite
+  cualquier candidato que sea el mismo proveedor y modelo que generó la respuesta.
+- **Política:** los errores técnicos habilitan reintentos o cambio de modelo;
+  una decisión válida Flag o Block detiene el flujo sin buscar otra evaluación.
+- **Verificación:** pruebas con APIs simuladas. Queda pendiente evaluar la calidad
+  y la calibración de los scores de cada modelo con datos reales.
+
 ### Moderación alternativa de entrada — 2026-12-04
 
 - **Archivo nuevo:** `input_moderation.yaml`, v1.

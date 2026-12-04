@@ -58,6 +58,7 @@ class ApplicationTests(unittest.TestCase):
         self.project = Path(self.directory.name)
         (self.project / "config.toml").write_text(
             'LLM_PROVIDERS = ["gemini", "openai", "nvidia"]\nPROMPT_FILE = "prompt.yaml"\n'
+            'OUTPUT_MODERATION_PROVIDERS = ["nvidia"]\n'
             'OUTPUT_MODERATION_PROMPT_FILE = "output_prompt.yaml"\n', encoding="utf-8"
         )
         (self.project / "prompt.yaml").write_text(

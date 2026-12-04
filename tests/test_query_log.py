@@ -75,6 +75,7 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parents[1]
         (self.project / "config.toml").write_text(
             'LLM_PROVIDERS = ["gemini", "nvidia", "openai"]\nPROMPT_FILE = "prompt.yaml"\n'
+            'OUTPUT_MODERATION_PROVIDERS = ["nvidia"]\n'
             'OUTPUT_MODERATION_PROMPT_FILE = "output_prompt.yaml"\nMAX_INTENTOS = 2\n'
             'INPUT_MODERATION_PROMPT_FILE = "input_prompt.yaml"\n'
             'LOG_FILE = "logs/test_queries.jsonl"\n', encoding="utf-8"
@@ -101,7 +102,8 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.fallback = start(patch("guardrails.input_moderation.Router")).return_value
         self.api = start(patch("guardrails.moderation.moderate_openai"))
         self.router = start(patch("support_flow.Router")).return_value
-        self.judge = start(patch("guardrails.output_moderation.Router")).return_value
+        self.judge_factory = start(patch("guardrails.output_moderation.Router"))
+        self.judge = self.judge_factory.return_value
         self.router.primary = "gemini"
         self.router.provider_order = ["gemini"]
         self.router.adapters = {"gemini": SimpleNamespace(model="support-model")}
@@ -263,6 +265,53 @@ class QueryLoggingFlowTests(unittest.TestCase):
         ])
         self.assertEqual(record["acciones_moderacion"]["salida"], "Allow")
         self.assertNotIn("Detalle privado", json.dumps(record))
+
+    def configure_output_fallback(self):
+        config_path = self.project / "config.toml"
+        source = config_path.read_text(encoding="utf-8")
+        source = source.replace('OUTPUT_MODERATION_PROVIDERS = ["nvidia"]', 'OUTPUT_MODERATION_PROVIDERS = ["nvidia", "openai"]')
+        config_path.write_text(source, encoding="utf-8")
+        alternative = Mock()
+        alternative.ask.return_value = json.dumps({"scores": OUTPUT_SCORES})
+        self.judge_factory.side_effect = [self.judge, alternative]
+        return alternative
+
+    def test_output_fallback_is_logged_and_does_not_regenerate_the_support_answer(self):
+        alternative = self.configure_output_fallback()
+        self.judge.ask.side_effect = api_error(401)
+        with patch.dict(os.environ, {"OPENAI_MODEL_ID": "backup-judge"}):
+            code, stdout, _ = self.run_query()
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout), RESPONSE)
+        self.router.ask.assert_called_once()
+        self.judge.ask.assert_called_once()
+        alternative.ask.assert_called_once()
+        record = self.records()[0]
+        self.assertEqual(record["modelos_moderacion_salida"], [
+            {"proveedor": "nvidia", "modelo": "judge-model", "tipo_error": "CredencialesInvalidasError"},
+            {"proveedor": "openai", "modelo": "backup-judge", "tipo_error": None},
+        ])
+        self.assertEqual(record["acciones_moderacion"]["salida"], "Allow")
+        self.assertEqual(record["scores_moderacion"]["salida"], OUTPUT_SCORES)
+        self.assertNotIn("Detalle privado", json.dumps(record))
+
+    def test_output_moderators_failing_never_display_the_generated_answer(self):
+        alternative = self.configure_output_fallback()
+        self.judge.ask.side_effect = api_error(401)
+        alternative.ask.side_effect = api_error(503)
+        with patch.dict(os.environ, {"OPENAI_MODEL_ID": "backup-judge"}):
+            code, stdout, stderr = self.run_query()
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertEqual(json.loads(stderr)["error"]["status_code"], 503)
+        self.judge.ask.assert_called_once()
+        self.assertEqual(alternative.ask.call_count, 2)
+        record = self.records()[0]
+        self.assertIsNone(record["respuesta"])
+        self.assertNotIn("salida", record["scores_moderacion"])
+        self.assertEqual(record["causa_rechazo"], "moderacion_salida")
+        self.assertEqual(record["tipo_error"], "ProveedorNoDisponibleError")
+        self.assertEqual(len(record["modelos_moderacion_salida"]), 2)
 
     def test_moderation_only_run_is_logged_without_a_model_response(self):
         code, stdout, _ = self.run_query("Consulta normal", "--solo-moderacion")

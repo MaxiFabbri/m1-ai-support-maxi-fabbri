@@ -20,6 +20,7 @@ class QueryLog:
         self.moderation_actions = {}
         self.input_fallback = None
         self.support_models = []
+        self.output_models = []
         self.response = None
         self.category = None
         self.confidence = None
@@ -65,6 +66,13 @@ class QueryLog:
         if self.action == "Allow":
             self.action = "Error"
 
+    def record_output_model(self, provider: str, model: str | None, error: Exception | None = None) -> None:
+        self.output_models.append({
+            "proveedor": provider,
+            "modelo": model,
+            "tipo_error": type(error).__name__ if error is not None else None,
+        })
+
     def save(self) -> None:
         record = {
             "fecha": datetime.now(timezone.utc).isoformat(),
@@ -80,6 +88,8 @@ class QueryLog:
             record["moderacion_entrada_alternativa"] = self.input_fallback
         if self.support_models:
             record["modelos_soporte"] = self.support_models
+        if self.output_models:
+            record["modelos_moderacion_salida"] = self.output_models
         if self.category is not None:
             record["categoria"] = self.category
             record["confidence"] = self.confidence
