@@ -9,7 +9,7 @@ from pydantic import ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from providers.base import Provider
-from errors import ContratoInvalidoError
+from errors import ContratoInvalidoError, ErrorConfiguracion
 from response_handler import ResponseHandler
 from model_order import ModelOrder
 from router import Router
@@ -30,6 +30,7 @@ class ResponseHandlerTests(unittest.TestCase):
         self.messages = [{"role": "user", "content": "No puedo ingresar."}]
         self.parameters = {"temperature": 0.2, "top_p": 0.85, "max_output_tokens": 400}
         self.router = Mock()
+        self.router.provider_order = ["gemini"]
         self.handler = ResponseHandler(self.router)
 
     def test_first_valid_response_stops_after_one_call(self):
@@ -98,13 +99,15 @@ class ResponseHandlerTests(unittest.TestCase):
         self.assertEqual(len(self.router.ask.call_args.args[0]), 1)
 
     def test_api_and_configuration_errors_are_not_retried(self):
-        for error in (RuntimeError("Error de API"), ValueError("Falta una clave")):
+        for error, expected in (
+            (RuntimeError("Error de API"), RuntimeError),
+            (ValueError("Falta una clave"), ErrorConfiguracion),
+        ):
             with self.subTest(error=error):
                 self.router.reset_mock()
                 self.router.ask.side_effect = error
-                with self.assertRaises(type(error)) as raised:
+                with self.assertRaises(expected):
                     self.handler.obtener_respuesta_validada(self.messages, self.parameters)
-                self.assertIs(raised.exception, error)
                 self.router.ask.assert_called_once()
 
     def test_validation_error_from_sdk_is_not_mistaken_for_response_validation(self):

@@ -6,6 +6,7 @@ class Router:
     """Selecciona un proveedor y le delega los mensajes ya preparados."""
 
     def __init__(self, config: AppConfig, provider=None, *, model_id: str | None = None):
+        self.config = config
         self.adapters = self._crear_adaptadores()
         self.provider_order = config.model_order.ordered(provider)
         self.primary = self.provider_order[0]
@@ -26,6 +27,11 @@ class Router:
 
     def ask(self, messages, parameters) -> str:
         return self.adapters[self.primary].ask(messages, parameters)
+
+    def seleccionar_proveedor(self, provider: str) -> None:
+        if provider not in self.provider_order:
+            raise ValueError("El proveedor no forma parte del orden configurado.")
+        self.primary = provider
 
     def obtener_usage(self):
         return self.adapters[self.primary].last_usage

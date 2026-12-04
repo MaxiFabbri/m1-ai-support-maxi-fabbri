@@ -107,7 +107,7 @@ class ModerationTests(unittest.TestCase):
                     patch("moderation.moderate_openai", return_value=response) as api, \
                     patch("moderation.evaluate_scores") as evaluate, \
                     redirect_stderr(io.StringIO()) as stderr:
-                with self.assertRaisesRegex(ContratoInvalidoError, "no cumple el contrato de scores"):
+                with self.assertRaisesRegex(ContratoInvalidoError, "no cumple el contrato"):
                     moderation_middleware("Consulta normal")
                 evaluate.assert_not_called()
                 self.assertEqual(api.call_count, 3)

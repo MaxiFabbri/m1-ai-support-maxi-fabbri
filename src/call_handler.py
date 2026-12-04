@@ -26,14 +26,7 @@ class CallHandler:
                 typed_error = self.traducir_error(error)
                 if typed_error is None:
                     raise
-                reintentar = is_transient_error(error) or isinstance(error, (
-                    ValidationError, LimiteSolicitudesError,
-                    ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
-                ))
-                # Esperar no recupera una cuota agotada ni un límite de facturación.
-                if isinstance(error, APIStatusError) and error.code in ("insufficient_quota", "billing_hard_limit_reached"):
-                    reintentar = False
-                if not reintentar or intento == self.config.max_intentos:
+                if not self.debe_reintentar(error) or intento == self.config.max_intentos:
                     if typed_error is error:
                         raise
                     raise typed_error from error
@@ -42,12 +35,21 @@ class CallHandler:
                     self.config.retry_max_seconds, error=error,
                 ))
 
+    def debe_reintentar(self, error):
+        """Comparte el mismo criterio entre moderación y generación de soporte."""
+        if isinstance(error, APIStatusError) and error.code in ("insufficient_quota", "billing_hard_limit_reached"):
+            return False
+        return is_transient_error(error) or isinstance(error, (
+            ValidationError, LimiteSolicitudesError,
+            ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
+        ))
+
     def traducir_error(self, error):
         """Conserva el tipo del problema sin publicar mensajes privados del SDK."""
         if isinstance(error, ErrorAplicacion):
             return error
         if isinstance(error, ValidationError):
-            return ContratoInvalidoError("El moderador no cumple el contrato de scores.")
+            return ContratoInvalidoError("La respuesta del modelo no cumple el contrato esperado.")
         if isinstance(error, (APITimeoutError, TimeoutError) + TIMEOUT_ERRORS):
             return TiempoEsperaAgotadoError("Se agotó el tiempo de espera del proveedor.")
 
@@ -56,6 +58,9 @@ class CallHandler:
             status = error.status_code
         elif isinstance(error, GeminiAPIError):
             status = error.code
+            # Gemini puede informar una clave inválida como HTTP 400.
+            if status == 400 and str(error.message or "").lower().startswith("api key not valid."):
+                status = 401
         if status == 401:
             return CredencialesInvalidasError("El proveedor rechazó las credenciales configuradas.")
         if status == 403:
@@ -65,11 +70,11 @@ class CallHandler:
         if status in (408, 504):
             return TiempoEsperaAgotadoError("Se agotó el tiempo de espera del proveedor.")
         if status in (400, 422):
-            return ConsultaInvalidaError("El proveedor rechazó la solicitud de moderación.")
+            return ConsultaInvalidaError("El proveedor rechazó la solicitud.")
         if status == 404:
             return ErrorConfiguracion("El modelo o endpoint configurado no fue encontrado.")
         if isinstance(error, (APIError, GeminiAPIError, ConnectionError) + TRANSPORT_ERRORS):
             return ProveedorNoDisponibleError("No se pudo acceder al servicio del proveedor.")
         if isinstance(error, ValueError):
-            return ErrorConfiguracion("No se pudo configurar el proveedor de moderación.")
+            return ErrorConfiguracion("No se pudo configurar el proveedor.")
         return None

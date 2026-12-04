@@ -86,6 +86,18 @@ class RouterOrderTests(unittest.TestCase):
         self.gemini.ask.assert_not_called()
         self.nvidia.ask.assert_not_called()
 
+    def test_selecting_another_configured_provider_preserves_the_original_order(self):
+        router = Router(self.config)
+        router.seleccionar_proveedor("gemini")
+        self.gemini.ask.return_value = "Respuesta alternativa"
+        self.assertEqual(router.ask([], {}), "Respuesta alternativa")
+        self.assertEqual(router.primary, "gemini")
+        self.assertEqual(router.provider_order, ["openai", "gemini", "nvidia"])
+        self.assertEqual(self.config.model_order.ordered(), ["openai", "gemini", "nvidia"])
+        with self.assertRaises(ValueError):
+            router.seleccionar_proveedor("desconocido")
+        self.assertEqual(router.primary, "gemini")
+
 
 if __name__ == "__main__":
     unittest.main()

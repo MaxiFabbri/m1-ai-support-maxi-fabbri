@@ -85,6 +85,17 @@ class CallHandlerTests(unittest.TestCase):
         request.assert_called_once()
         self.sleep.assert_not_called()
 
+    def test_gemini_bad_key_reported_as_400_is_a_non_retryable_credentials_error(self):
+        error = GeminiAPIError(400, {"error": {
+            "message": "API key not valid. Please pass a valid API key.",
+            "status": "INVALID_ARGUMENT",
+        }})
+        request = Mock(side_effect=error)
+        with self.assertRaises(CredencialesInvalidasError):
+            self.handler.llamar(request)
+        request.assert_called_once()
+        self.sleep.assert_not_called()
+
     def test_retry_after_is_respected(self):
         request = Mock(side_effect=[api_error(429, headers={"Retry-After": "7"}), "ok"])
         self.assertEqual(self.handler.llamar(request), "ok")

@@ -359,17 +359,32 @@ local se aplica a la respuesta recibida de cualquiera de los tres proveedores.
 Si no aparece, se usa 3. Incluye la primera llamada: un valor de 3 permite hasta
 dos reintentos. Un valor de 1 desactiva los reintentos.
 
-`ResponseHandler(router, max_intentos=config.max_intentos)` delega la política
-en `ResponseValidator.request_and_validate`. El bucle está en el validador;
-el handler solo le pasa la consulta al mismo router, los mensajes originales,
-los mismos parámetros y el contrato `SupportResponse`.
+`ResponseHandler` recorre los proveedores en el orden de `LLM_PROVIDERS`.
+Para cada uno, `ResponseValidator.request_and_validate` mantiene un único
+presupuesto de `MAX_INTENTOS`, compartido entre errores de red y de contrato.
+El validador usa `CallHandler` para clasificar el error y decidir si se reintenta,
+sin ejecutar otro bucle de llamadas dentro del suyo.
 
-La política inicial es simple:
+La política para el modelo de soporte es:
 
-1. Llamar al proveedor seleccionado mediante `Router`.
+1. Seleccionar el proveedor según el orden de `LLM_PROVIDERS`.
 2. Devolver inmediatamente la respuesta si cumple el contrato.
 3. Si Pydantic lanza `ValidationError`, agregar su error como mensaje de corrección para el siguiente intento.
-4. Si se agota `MAX_INTENTOS`, lanzar `ContratoInvalidoError` con todos los errores.
+4. Ante timeout, conexión, 429 temporal o 5xx, esperar con backoff y reintentar.
+5. Ante credenciales o permisos rechazados, configuración inválida o cuota agotada,
+   pasar al siguiente proveedor sin repetir la llamada ni esperar.
+6. Si se agota el presupuesto de un proveedor por fallos técnicos o contrato inválido,
+   probar el siguiente con los mensajes originales, sin el feedback del anterior.
+7. Si todos fallan, devolver el último error tipado. Una consulta rechazada o un
+   error de programación detiene el flujo y no se deriva a otro modelo.
+
+Con tres proveedores y `MAX_INTENTOS = 3`, soporte realiza como máximo nueve
+llamadas; un proveedor con credenciales rechazadas utiliza solo una. Los errores
+de contrato y transporte no multiplican ese presupuesto.
+El mensaje de Gemini `API key not valid.` también se reconoce como un error de
+credenciales aunque llegue con HTTP 400, como documenta
+[Google](https://firebase.google.com/docs/ai-logic/error-codes). Se pasa al siguiente
+proveedor sin reintentar esa clave.
 
 Cada intento
 parte de una copia de los mensajes originales y agrega un mensaje con todos los
@@ -377,11 +392,22 @@ errores de Pydantic de los intentos anteriores, numerados por intento. El texto
 se acumula con `+=` y el mensaje siguiente se prepara dentro del `except`,
 sin modificar la consulta original. El límite configurado
 acota el crecimiento del mensaje. Los parámetros se mantienen.
-La llamada al router está fuera del `try` que captura `ValidationError`, para
-que los errores de API o configuración se propaguen sin reintentos.
+La llamada al router está fuera del `try` que valida la respuesta, para distinguir
+un fallo del SDK de los errores de Pydantic sobre el JSON recibido.
 
 `Router` conserva la selección y la llamada al proveedor; cada contrato conserva
-sus reglas de validación. No se cambia de modelo al reintentar.
+sus reglas de validación. Los reintentos permanecen en el mismo proveedor hasta
+recuperarse o agotar su límite. `ResponseHandler` decide cuándo seleccionar el
+siguiente, sin modificar el orden de configuración.
+
+El log incluye `modelos_soporte`: un registro por proveedor utilizado, con su
+modelo y el tipo de error, o `null` cuando entregó una respuesta válida. No guarda
+mensajes privados del SDK. El router queda apuntando al proveedor que respondió,
+para mostrar su consumo y aplicar el guardrail de salida a esa respuesta.
+El evaluador de salida debe seguir usando un modelo distinto al de soporte.
+Si soporte llega al proveedor del evaluador y comparten el mismo `MODEL_ID`,
+configurá `OUTPUT_MODERATION_MODEL_ID` con otro modelo antes de ejecutar el flujo.
+Una decisión Flag/Block de salida detiene la consulta sin reiniciar la generación.
 
 La moderación de entrada usa `CallHandler` con `MAX_INTENTOS` como límite total
 por proveedor. No hay bucles de reintento anidados: con 3 intentos se permiten
@@ -405,8 +431,8 @@ categorías del contrato de entrada y mantiene la consulta como dato no confiabl
 Puede ser Gemini o NVIDIA, con credenciales diferentes a OpenAI. Si falla también,
 el error final conserva su tipo. El log guarda `moderacion_entrada_alternativa`
 con el proveedor elegido y el tipo de error principal, sin copiar el error privado
-del SDK. Este cambio se aplica a la entrada; soporte y moderación de salida
-conservan su flujo actual.
+del SDK. Entrada y soporte comparten la clasificación y el criterio de reintento
+de `CallHandler`. La moderación de salida conserva su flujo actual.
 
 Las pruebas usan respuestas simuladas. La calidad del prompt alternativo y sus
 scores con los umbrales actuales todavía deben evaluarse con modelos reales.
@@ -429,9 +455,9 @@ Cada error propio hereda de ella y declara su `status_code` en un solo lugar:
 | `ProveedorNoDisponibleError` | 503 | El servicio del proveedor no está disponible. |
 | `TiempoEsperaAgotadoError` | 504 | El proveedor no respondió dentro del tiempo permitido. |
 
-`CallHandler` ya convierte los errores de los SDK a estos tipos en la moderación
-de entrada y decide cuándo reintentar. Los errores del modelo de soporte y del
-moderador de salida todavía siguen su manejo anterior.
+`CallHandler` convierte los errores de los SDK a estos tipos tanto en la moderación
+de entrada como en el modelo de soporte. La moderación de salida conserva su
+manejo anterior.
 
 Las capas que detectan el problema usan `raise`. `main.py` captura el fallo y lo
 delega a `SupportFlow.mostrar_error`, que registra el rechazo y llama a

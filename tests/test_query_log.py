@@ -17,6 +17,7 @@ from main import main
 from config import AppConfig
 from query_log import QueryLog
 from support_response import SupportResponse
+from test_call_handler import api_error
 
 
 INPUT_SCORES = dict.fromkeys(("sexual", "harassment", "hate", "illicit", "self-harm", "violence"), 0.01)
@@ -102,6 +103,7 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.router = start(patch("support_flow.Router")).return_value
         self.judge = start(patch("output_moderation.Router")).return_value
         self.router.primary = "gemini"
+        self.router.provider_order = ["gemini"]
         self.router.adapters = {"gemini": SimpleNamespace(model="support-model")}
         usage = Mock()
         usage.model_dump_json.return_value = '{"total_tokens": 12}'
@@ -236,6 +238,30 @@ class QueryLoggingFlowTests(unittest.TestCase):
             "proveedor": "gemini", "tipo_error_principal": "TiempoEsperaAgotadoError",
         })
         self.assertEqual(record["scores_moderacion"]["entrada"], INPUT_SCORES)
+        self.assertNotIn("Detalle privado", json.dumps(record))
+
+    def test_support_fallback_logs_each_provider_and_keeps_output_moderation(self):
+        self.router.provider_order = ["gemini", "nvidia"]
+        self.router.adapters["nvidia"] = SimpleNamespace(model="alternative-model")
+        self.router.seleccionar_proveedor.side_effect = lambda provider: setattr(self.router, "primary", provider)
+
+        def ask(messages, parameters):
+            if self.router.primary == "gemini":
+                raise api_error(401)
+            return json.dumps(RESPONSE)
+
+        self.router.ask.side_effect = ask
+        code, stdout, _ = self.run_query()
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout), RESPONSE)
+        self.assertEqual(self.router.ask.call_count, 2)
+        self.judge.ask.assert_called_once()
+        record = self.records()[0]
+        self.assertEqual(record["modelos_soporte"], [
+            {"proveedor": "gemini", "modelo": "support-model", "tipo_error": "CredencialesInvalidasError"},
+            {"proveedor": "nvidia", "modelo": "alternative-model", "tipo_error": None},
+        ])
+        self.assertEqual(record["acciones_moderacion"]["salida"], "Allow")
         self.assertNotIn("Detalle privado", json.dumps(record))
 
     def test_moderation_only_run_is_logged_without_a_model_response(self):

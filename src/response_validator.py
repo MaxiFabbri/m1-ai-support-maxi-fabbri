@@ -33,6 +33,7 @@ class ResponseValidator:
         request: Callable[[list[dict[str, str]]], str | dict],
         messages: list[dict[str, str]],
         schema: type[ResponseModel],
+        call_handler=None,
     ) -> ResponseModel:
         """Reconsulta al mismo modelo agregando los errores de Pydantic."""
         errores_previos = ""
@@ -43,11 +44,23 @@ class ResponseValidator:
             try:
                 answer = request(mensajes_actuales)
             except Exception as error:
-                if not is_transient_error(error):
-                    raise
-                if intento == self.max_intentos:
-                    detail = str(error) if isinstance(error, RespuestaVaciaError) else "El proveedor no estuvo disponible."
-                    raise SolicitudFallidaError(f"Se agotaron los {self.max_intentos} intentos. {detail}") from error
+                if call_handler is None:
+                    if not is_transient_error(error):
+                        raise
+                    if intento == self.max_intentos:
+                        detail = str(error) if isinstance(error, RespuestaVaciaError) else "El proveedor no estuvo disponible."
+                        raise SolicitudFallidaError(f"Se agotaron los {self.max_intentos} intentos. {detail}") from error
+                else:
+                    # Un ValidationError del SDK no es la validación de nuestra respuesta.
+                    if isinstance(error, ValidationError):
+                        raise
+                    typed_error = call_handler.traducir_error(error)
+                    if typed_error is None:
+                        raise
+                    if not call_handler.debe_reintentar(error) or intento == self.max_intentos:
+                        if typed_error is error:
+                            raise
+                        raise typed_error from error
                 sleep(jitter(intento, self.retry_base_seconds, self.retry_max_seconds, error=error))
                 continue
             try:

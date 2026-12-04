@@ -55,6 +55,7 @@ class SupportFlow:
             self.router, max_intentos=self.config.max_intentos,
             retry_base_seconds=self.config.retry_base_seconds,
             retry_max_seconds=self.config.retry_max_seconds,
+            query_log=self.query_log,
         )
         self.response = handler.obtener_respuesta_validada(messages, builder.parameters)
 
