@@ -13,7 +13,7 @@ from openai.types.moderation import CategoryScores
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from errors import ConsultaInvalidaError
+from errors import ConsultaInvalidaError, ContratoInvalidoError, ErrorConfiguracion, RespuestaVaciaError
 from moderation import apply_moderation_policy, moderate_openai, moderation_middleware
 
 
@@ -21,6 +21,15 @@ SAFE_SCORES = dict.fromkeys(("sexual", "harassment", "hate", "illicit", "self-ha
 
 
 class ModerationTests(unittest.TestCase):
+    def setUp(self):
+        fallback_patch = patch("input_moderation.Router")
+        self.fallback = fallback_patch.start().return_value
+        self.fallback.ask.return_value = "{}"
+        self.addCleanup(fallback_patch.stop)
+        sleep_patch = patch("call_handler.sleep")
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
+
     def test_invalid_stage_does_not_call_openai(self):
         with patch("moderation.moderate_openai") as api:
             with self.assertRaisesRegex(ValueError, "etapa"):
@@ -48,8 +57,9 @@ class ModerationTests(unittest.TestCase):
                 with self.assertRaises(ConsultaInvalidaError):
                     moderation_middleware(text)
                 call.assert_not_called()
+        self.fallback.ask.assert_not_called()
 
-    def test_clean_moderation_prints_scores_to_stderr_without_input_text(self):
+    def test_clean_moderation_returns_scores_without_printing_input_text(self):
         result = {"flagged": True, "categories": {"violence": True}, "scores": SAFE_SCORES | {"violence": 0.001}}
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch("moderation.moderate_openai", return_value=result) as call, \
@@ -60,23 +70,27 @@ class ModerationTests(unittest.TestCase):
         self.assertNotIn("flagged", evaluated)
         self.assertNotIn("categories", evaluated)
         call.assert_called_once_with("No puedo ingresar.")
-        self.assertEqual(json.loads(stderr.getvalue()), {"moderation": evaluated})
+        self.assertEqual(stderr.getvalue(), "")
         self.assertNotIn("No puedo ingresar.", stderr.getvalue())
         self.assertEqual(stdout.getvalue(), "")
 
     def test_high_score_blocks_even_when_openai_flagged_is_false(self):
+        query_log = Mock()
         result = {"flagged": False, "categories": {"violence": False}, "scores": SAFE_SCORES | {"violence": 0.99}}
         with patch("moderation.moderate_openai", return_value=result), redirect_stderr(io.StringIO()) as stderr:
             with self.assertRaisesRegex(ConsultaInvalidaError, "bloqueada por los scores"):
-                moderation_middleware("Texto para clasificar")
-        self.assertEqual(json.loads(stderr.getvalue())["moderation"]["action"], "Block")
+                moderation_middleware("Texto para clasificar", query_log=query_log)
+        self.assertEqual(query_log.record_moderation.call_args.args[0]["action"], "Block")
+        self.fallback.ask.assert_not_called()
 
     def test_flag_score_stops_for_review(self):
+        query_log = Mock()
         with patch("moderation.moderate_openai", return_value={"scores": SAFE_SCORES | {"violence": 0.2}}), \
                 redirect_stderr(io.StringIO()) as stderr:
             with self.assertRaisesRegex(ConsultaInvalidaError, "detenida para revisión"):
-                moderation_middleware("Texto para clasificar")
-        self.assertEqual(json.loads(stderr.getvalue())["moderation"]["action"], "Flag")
+                moderation_middleware("Texto para clasificar", query_log=query_log)
+        self.assertEqual(query_log.record_moderation.call_args.args[0]["action"], "Flag")
+        self.fallback.ask.assert_not_called()
 
     def test_invalid_thresholds_stop_before_calling_openai(self):
         with patch("moderation.load_thresholds", side_effect=ValueError("Umbrales inválidos")), \
@@ -93,15 +107,15 @@ class ModerationTests(unittest.TestCase):
                     patch("moderation.moderate_openai", return_value=response) as api, \
                     patch("moderation.evaluate_scores") as evaluate, \
                     redirect_stderr(io.StringIO()) as stderr:
-                with self.assertRaisesRegex(RuntimeError, "no cumple el contrato de scores"):
+                with self.assertRaisesRegex(ContratoInvalidoError, "no cumple el contrato de scores"):
                     moderation_middleware("Consulta normal")
                 evaluate.assert_not_called()
-                api.assert_called_once_with("Consulta normal")
+                self.assertEqual(api.call_count, 3)
                 self.assertEqual(stderr.getvalue(), "")
 
     def test_missing_key_stops_without_creating_client(self):
         with patch.dict(os.environ, {}, clear=True), patch("moderation.OpenAI") as sdk:
-            with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
+            with self.assertRaisesRegex(ErrorConfiguracion, "OPENAI_API_KEY"):
                 moderate_openai("Consulta")
         sdk.assert_not_called()
 
@@ -110,11 +124,11 @@ class ModerationTests(unittest.TestCase):
                 patch("moderation.OpenAI") as sdk:
             call = sdk.return_value.__enter__.return_value.moderations.create
             call.side_effect = APIError("Error simulado", request=Mock(), body=None)
-            with self.assertRaisesRegex(RuntimeError, "No se pudo completar"):
+            with self.assertRaises(APIError):
                 moderate_openai("Consulta")
             call.side_effect = None
             call.return_value = SimpleNamespace(results=[])
-            with self.assertRaisesRegex(RuntimeError, "no devolvió resultados"):
+            with self.assertRaisesRegex(RespuestaVaciaError, "no devolvió resultados"):
                 moderate_openai("Consulta")
 
 

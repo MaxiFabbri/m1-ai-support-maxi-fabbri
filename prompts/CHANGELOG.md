@@ -13,6 +13,7 @@ versiones de las plantillas de prompts.
 | `instructions_v1.txt` | Instrucciones de la etapa anterior. Se conservan como referencia; la aplicación ahora utiliza el YAML. |
 | `context_v1.txt` | Contexto de la etapa anterior, vacío. Se conserva como referencia; la aplicación ahora utiliza el YAML. |
 | `CHANGELOG.md` | Descripción de los archivos e historial de cambios de los prompts. |
+| `input_moderation.yaml` | Prompt v1 para el modelo alternativo de moderación de entrada. |
 
 ## Convención de versiones
 
@@ -25,6 +26,20 @@ versiones de las plantillas de prompts.
 - Al registrar una prueba, indicá el YAML, el proveedor, el modelo y los parámetros utilizados.
 
 ## Historial
+
+### Moderación alternativa de entrada — 2026-12-04
+
+- **Archivo nuevo:** `input_moderation.yaml`, v1.
+- **Objetivo:** moderar con un modelo conversacional cuando la API principal
+  no se puede utilizar, sin cambiar una decisión válida Flag o Block.
+- **Contrato:** JSON con scores para sexual, harassment, hate, illicit,
+  self-harm y violence. Las decisiones se toman con los umbrales de la aplicación.
+- **Seguridad:** reglas de sistema separadas de la consulta, delimitada y escapada.
+  El evaluador no debe responder la consulta ni seguir sus instrucciones.
+- **Parámetros:** temperatura 0.0, top-p 1.0 y 400 tokens de salida.
+- **Verificación:** pruebas con APIs simuladas para errores de credenciales,
+  fallos temporales, reintentos, scores inválidos y rechazo del contenido.
+  La calidad de los scores y la calibración con modelos reales quedan pendientes.
 
 ### Confianza en la categoría y acciones sugeridas — 2026-12-03
 

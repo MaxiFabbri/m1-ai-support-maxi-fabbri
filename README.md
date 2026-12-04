@@ -52,16 +52,21 @@ Las variables de la terminal tienen prioridad sobre las de `.env`.
 
 Para el endpoint alojado de NVIDIA, la URL base es
 `https://integrate.api.nvidia.com/v1`. También se puede configurar otro endpoint
-compatible. Solo el proveedor de soporte elegido comprueba sus variables.
-Además, la moderación siempre usa `OPENAI_API_KEY`, incluso con Gemini o NVIDIA.
-No necesita `OPENAI_MODEL_ID`, porque usa `omni-moderation-latest`.
+compatible. Cada proveedor comprueba sus variables cuando se utiliza.
+La moderación de entrada principal usa `OPENAI_API_KEY` y `omni-moderation-latest`,
+sin necesitar `OPENAI_MODEL_ID`. Si falla técnicamente, usa el proveedor alternativo
+de `INPUT_MODERATION_FALLBACK_PROVIDER`, por defecto Gemini. Este necesita sus
+propias credenciales y su `MODEL_ID`. `INPUT_MODERATION_MODEL_ID` permite elegir
+otro modelo para esa tarea sin modificar el modelo de soporte.
 
 Las opciones generales están en `config.toml`, sin credenciales:
 
 ```toml
-LLM_PROVIDER = "gemini"
-PROMPT_FILE = "prompts/support_prompt_v6.yaml"
+LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
+PROMPT_FILE = "prompts/support_prompt_v1.yaml"
 MAX_INTENTOS = 3
+INPUT_MODERATION_FALLBACK_PROVIDER = "gemini"
+INPUT_MODERATION_PROMPT_FILE = "prompts/input_moderation.yaml"
 ```
 
 `AppConfig` resuelve la ruta del YAML respecto de `config.toml`. Los parámetros
@@ -118,6 +123,8 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | --- | --- |
 | `src/main.py` | Coordinar los pasos de la aplicación. |
 | `src/support_flow.py` | Implementar cada etapa del flujo y conservar los datos de la consulta. |
+| `src/call_handler.py` | Traducir errores de proveedores y reintentar llamadas de moderación de entrada. |
+| `src/input_moderation.py` | Coordinar la moderación principal y el modelo alternativo de entrada. |
 | `src/cli.py` | Recibir argumentos y mostrar respuestas y errores. |
 | `src/config.py` | Cargar y comprobar las opciones de `config.toml`. |
 | `src/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
@@ -163,15 +170,16 @@ devuelva `False`; no se envía ese texto a OpenAI. La detección es aproximada:
 no reconoce todos los nombres o direcciones libres y puede bloquear números
 legítimos largos. Los patrones se pueden editar en el mismo archivo.
 
-`main.py` carga los umbrales antes de ingresar al middleware. Después del filtro
-local, `moderation_middleware` llama a `moderate_openai`. Este último usa
+`SupportFlow` carga los umbrales antes de ingresar al middleware. Después del filtro
+local, `InputModerator` llama a `moderate_openai` mediante `CallHandler`. Este usa
 `client.moderations.create` y devuelve
 solo `scores`, con los nombres oficiales de las categorías, como `self-harm`.
 Antes de aplicar umbrales, `ResponseValidator.validate(raw_response, ModerationResponse)` exige un diccionario
 de scores no vacío, las seis categorías principales y valores numéricos finitos
 entre 0 y 1 para todas las categorías recibidas, incluidas las variantes. No
-convierte textos como `"0.5"` ni booleanos a números. Una respuesta inválida
-detiene el flujo sin evaluar la política, armar el prompt ni llamar al asistente.
+convierte textos como `"0.5"` ni booleanos a números. Las respuestas inválidas se
+reintentan dentro del límite y luego se intenta la alternativa. La política solo
+se evalúa con scores válidos; si ningún proveedor los entrega, se detiene el flujo.
 Este contrato valida los datos usados por la aplicación; ignora metadatos ajenos
 a los scores, como los booleanos que devuelve OpenAI.
 Los puntajes van de 0 a 1 e indican confianza por categoría, según la
@@ -195,14 +203,16 @@ La regla elegida es:
 - `score >= bloquear`: **Block**, se bloquea.
 
 La decisión global es la más restrictiva: Block > Flag > Allow. Flag y Block
-imprimen la evaluación y terminan con código 2 antes de crear el router. La CLI
-informa que hace falta revisión; todavía no hay un log, una cola ni una interfaz para
-que un humano apruebe una consulta. Solo Allow continúa al asistente.
+se registran en el log y terminan con un error tipado de código 400 y salida de
+terminal 2, antes de consultar al modelo de soporte. No se reintentan ni provocan
+un cambio de moderador. Flag informa que hace falta revisión; todavía no hay una
+cola ni una interfaz para que un humano apruebe la consulta. Solo Allow continúa.
 El archivo exige `0 <= permitir < bloquear <= 1`; un archivo inválido
 detiene el flujo antes de consultar la API. OpenAI no devuelve un score de
 `filtracion_de_privacidad`: ese control sigue en el sanitizador local.
-Si falla la API o devuelve resultados vacíos, se detiene la consulta.
-La clasificación se imprime sin incluir el texto recibido ni las credenciales.
+Si la moderación principal no se puede completar, se intenta la alternativa.
+Si también falla, se detiene la consulta sin llamar al asistente. La CLI muestra
+el error tipado; los scores se conservan en el log.
 Esta llamada solo modera la consulta del usuario; no evalúa las reglas del YAML
 ni las respuestas generadas por el asistente.
 
@@ -373,14 +383,33 @@ que los errores de API o configuración se propaguen sin reintentos.
 `Router` conserva la selección y la llamada al proveedor; cada contrato conserva
 sus reglas de validación. No se cambia de modelo al reintentar.
 
-Moderations mantiene una sola consulta y validación. Ese endpoint clasifica el
-texto de entrada y no es una conversación para corregir su formato de respuesta.
-Agregarle los errores de Pydantic al texto cambiaría el contenido clasificado.
-Una respuesta inválida detiene el flujo. Los retries por fallas temporales de red
-son otra política y todavía no se implementan.
+La moderación de entrada usa `CallHandler` con `MAX_INTENTOS` como límite total
+por proveedor. No hay bucles de reintento anidados: con 3 intentos se permiten
+como máximo 3 llamadas al principal y 3 al alternativo.
 
-No se utiliza backoff ni esperas, y los reintentos internos de los SDK siguen
-desactivados. La suma del consumo de todos los intentos todavía está pendiente.
+| Problema | Comportamiento de la moderación de entrada |
+| --- | --- |
+| Credenciales rechazadas, permisos o configuración del proveedor | Pasa a la alternativa sin repetir la llamada principal. |
+| Timeout, conexión, 429 temporal, 5xx o resultados vacíos | Reintenta con backoff; si se agotan los intentos, pasa a la alternativa. |
+| Cuota o límite de facturación agotado informado por OpenAI | Pasa a la alternativa sin esperar ni reintentar. |
+| Scores inválidos | Reintenta; si persiste, pasa a la alternativa. |
+| Consulta rechazada o decisión Flag/Block | Detiene el flujo; no busca una aprobación en otro modelo. |
+
+Las esperas reutilizan `retry.jitter`, respetando `Retry-After` cuando está
+disponible. Se vuelve a enviar la misma consulta, sin agregar errores de Pydantic
+al contenido que se modera. Los reintentos internos de los SDK siguen desactivados.
+La suma del consumo de todos los intentos todavía está pendiente.
+
+La alternativa usa `prompts/input_moderation.yaml`, que solicita las seis
+categorías del contrato de entrada y mantiene la consulta como dato no confiable.
+Puede ser Gemini o NVIDIA, con credenciales diferentes a OpenAI. Si falla también,
+el error final conserva su tipo. El log guarda `moderacion_entrada_alternativa`
+con el proveedor elegido y el tipo de error principal, sin copiar el error privado
+del SDK. Este cambio se aplica a la entrada; soporte y moderación de salida
+conservan su flujo actual.
+
+Las pruebas usan respuestas simuladas. La calidad del prompt alternativo y sus
+scores con los umbrales actuales todavía deben evaluarse con modelos reales.
 
 ## Errores tipados
 
@@ -400,9 +429,9 @@ Cada error propio hereda de ella y declara su `status_code` en un solo lugar:
 | `ProveedorNoDisponibleError` | 503 | El servicio del proveedor no está disponible. |
 | `TiempoEsperaAgotadoError` | 504 | El proveedor no respondió dentro del tiempo permitido. |
 
-Los tipos nuevos quedan disponibles para el futuro controlador. Todavía no
-se convierten automáticamente los errores de los SDK a esos tipos ni se cambian
-las decisiones de reintento. Las clases existentes conservan sus códigos.
+`CallHandler` ya convierte los errores de los SDK a estos tipos en la moderación
+de entrada y decide cuándo reintentar. Los errores del modelo de soporte y del
+moderador de salida todavía siguen su manejo anterior.
 
 Las capas que detectan el problema usan `raise`. `main.py` captura el fallo y lo
 delega a `SupportFlow.mostrar_error`, que registra el rechazo y llama a

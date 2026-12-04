@@ -75,12 +75,14 @@ class QueryLoggingFlowTests(unittest.TestCase):
         (self.project / "config.toml").write_text(
             'LLM_PROVIDERS = ["gemini", "nvidia", "openai"]\nPROMPT_FILE = "prompt.yaml"\n'
             'OUTPUT_MODERATION_PROMPT_FILE = "output_prompt.yaml"\nMAX_INTENTOS = 2\n'
+            'INPUT_MODERATION_PROMPT_FILE = "input_prompt.yaml"\n'
             'LOG_FILE = "logs/test_queries.jsonl"\n', encoding="utf-8"
         )
         active_prompt = AppConfig(self.root / "config.toml").prompt_path
         for target, source in (
             ("prompt.yaml", active_prompt),
             ("output_prompt.yaml", self.root / "prompts" / "output_moderation.yaml"),
+            ("input_prompt.yaml", self.root / "prompts" / "input_moderation.yaml"),
         ):
             (self.project / target).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -94,6 +96,8 @@ class QueryLoggingFlowTests(unittest.TestCase):
         start(patch.dict(os.environ, {"OUTPUT_MODERATION_MODEL_ID": "judge-model"}))
         start(patch("support_flow.load_thresholds", return_value=THRESHOLDS))
         start(patch("response_validator.sleep"))
+        start(patch("call_handler.sleep"))
+        self.fallback = start(patch("input_moderation.Router")).return_value
         self.api = start(patch("moderation.moderate_openai"))
         self.router = start(patch("support_flow.Router")).return_value
         self.judge = start(patch("output_moderation.Router")).return_value
@@ -105,12 +109,13 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.reset_responses()
 
     def reset_responses(self):
-        for call in (self.api, self.router.ask, self.judge.ask):
+        for call in (self.api, self.router.ask, self.judge.ask, self.fallback.ask):
             call.reset_mock()
             call.side_effect = None
         self.api.return_value = {"scores": INPUT_SCORES}
         self.router.ask.return_value = json.dumps(RESPONSE)
         self.judge.ask.return_value = json.dumps({"scores": OUTPUT_SCORES})
+        self.fallback.ask.return_value = json.dumps({"scores": INPUT_SCORES})
 
     def run_query(self, question="Consulta normal", *options):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -218,6 +223,20 @@ class QueryLoggingFlowTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(self.records()[0]["pregunta"], "  ")
         self.assertEqual(self.records()[0]["causa_rechazo"], "sanitizacion_entrada")
+
+    def test_input_fallback_is_logged_without_exposing_the_original_error(self):
+        self.api.side_effect = TimeoutError("Detalle privado del proveedor")
+        code, stdout, _ = self.run_query()
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout), RESPONSE)
+        self.assertEqual(self.api.call_count, 2)
+        self.fallback.ask.assert_called_once()
+        record = self.records()[0]
+        self.assertEqual(record["moderacion_entrada_alternativa"], {
+            "proveedor": "gemini", "tipo_error_principal": "TiempoEsperaAgotadoError",
+        })
+        self.assertEqual(record["scores_moderacion"]["entrada"], INPUT_SCORES)
+        self.assertNotIn("Detalle privado", json.dumps(record))
 
     def test_moderation_only_run_is_logged_without_a_model_response(self):
         code, stdout, _ = self.run_query("Consulta normal", "--solo-moderacion")

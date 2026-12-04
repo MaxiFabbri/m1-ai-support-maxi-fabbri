@@ -40,7 +40,7 @@ class SupportFlow:
 
     def guardrail_entrada(self) -> None:
         """Sanitiza y modera la consulta antes de preparar el prompt."""
-        moderation_middleware(self.consulta, self.thresholds, query_log=self.query_log)
+        moderation_middleware(self.consulta, self.thresholds, query_log=self.query_log, config=self.config)
         if self.solo_moderacion:
             self.query_log.approve()
 

@@ -11,14 +11,17 @@ from errors import RespuestaVaciaError
 
 # Los SDK pueden usar httpx o httpx2 según la versión instalada.
 TRANSPORT_ERRORS = ()
+TIMEOUT_ERRORS = ()
 try:
-    from httpx import TransportError
+    from httpx import TransportError, TimeoutException
     TRANSPORT_ERRORS += (TransportError,)
+    TIMEOUT_ERRORS += (TimeoutException,)
 except ImportError:
     pass
 try:
-    from httpx2 import TransportError
+    from httpx2 import TransportError, TimeoutException
     TRANSPORT_ERRORS += (TransportError,)
+    TIMEOUT_ERRORS += (TimeoutException,)
 except ImportError:
     pass
 

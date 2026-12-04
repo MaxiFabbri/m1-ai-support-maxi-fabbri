@@ -14,6 +14,10 @@ MAX_INTENTOS = 3
 RETRY_BASE_SECONDS = 1.0
 RETRY_MAX_SECONDS = 8.0
 
+# Alternativa de entrada si la moderación de OpenAI no se puede completar.
+INPUT_MODERATION_FALLBACK_PROVIDER = "gemini"
+INPUT_MODERATION_PROMPT_FILE = "prompts/input_moderation.yaml"
+
 # Modelo evaluador de salida: usa las credenciales del proveedor elegido.
 OUTPUT_MODERATION_PROVIDER = "openai"
 OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"

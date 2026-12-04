@@ -18,6 +18,7 @@ class QueryLog:
         self.action = "Error"
         self.scores = {}
         self.moderation_actions = {}
+        self.input_fallback = None
         self.response = None
         self.category = None
         self.confidence = None
@@ -43,6 +44,9 @@ class QueryLog:
             self.confidence = response.confidence
             self.actions = response.actions.copy()
 
+    def record_input_fallback(self, provider: str, error: Exception) -> None:
+        self.input_fallback = {"proveedor": provider, "tipo_error_principal": type(error).__name__}
+
     def reject(self, error: Exception) -> None:
         self.rejection_cause = self.stage
         self.error_type = type(error).__name__
@@ -64,6 +68,8 @@ class QueryLog:
         if self.scores:
             record["scores_moderacion"] = self.scores
             record["acciones_moderacion"] = self.moderation_actions
+        if self.input_fallback is not None:
+            record["moderacion_entrada_alternativa"] = self.input_fallback
         if self.category is not None:
             record["categoria"] = self.category
             record["confidence"] = self.confidence

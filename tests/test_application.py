@@ -40,6 +40,13 @@ class ApplicationTests(unittest.TestCase):
         sleep_patch = patch("response_validator.sleep")
         self.sleep = sleep_patch.start()
         self.addCleanup(sleep_patch.stop)
+        call_sleep_patch = patch("call_handler.sleep")
+        call_sleep_patch.start()
+        self.addCleanup(call_sleep_patch.stop)
+        fallback_patch = patch("input_moderation.Router")
+        self.input_fallback = fallback_patch.start().return_value
+        self.input_fallback.ask.return_value = "{}"
+        self.addCleanup(fallback_patch.stop)
         moderation_patch = patch("support_flow.moderation_middleware")
         self.moderation = moderation_patch.start()
         self.addCleanup(moderation_patch.stop)
@@ -60,6 +67,9 @@ class ApplicationTests(unittest.TestCase):
         self.config = AppConfig(self.project / "config.toml")
         judge_prompt = Path(__file__).resolve().parents[1] / "prompts" / "output_moderation.yaml"
         (self.project / "output_prompt.yaml").write_text(judge_prompt.read_text(encoding="utf-8"), encoding="utf-8")
+        input_prompt = Path(__file__).resolve().parents[1] / "prompts" / "input_moderation.yaml"
+        (self.project / "prompts").mkdir()
+        (self.project / "prompts" / "input_moderation.yaml").write_text(input_prompt.read_text(encoding="utf-8"), encoding="utf-8")
         self.usage = Mock()
         self.usage.model_dump_json.return_value = '{"total_tokens": 12}'
         self.response_data = {

@@ -15,6 +15,11 @@ class AppConfig:
         self.prompt_path = (config_path.resolve().parent / prompt_file).resolve()
         log_file = self._leer_texto(settings, "LOG_FILE", "logs/queries.jsonl")
         self.log_path = (config_path.resolve().parent / log_file).resolve()
+        self.input_moderation_provider = self._leer_texto(settings, "INPUT_MODERATION_FALLBACK_PROVIDER", "gemini").lower()
+        if self.input_moderation_provider not in ("gemini", "nvidia"):
+            raise ValueError("INPUT_MODERATION_FALLBACK_PROVIDER debe ser gemini o nvidia, con credenciales distintas a OpenAI.")
+        input_prompt = self._leer_texto(settings, "INPUT_MODERATION_PROMPT_FILE", "prompts/input_moderation.yaml")
+        self.input_moderation_prompt_path = (config_path.resolve().parent / input_prompt).resolve()
         self.output_moderation_provider = self._leer_texto(settings, "OUTPUT_MODERATION_PROVIDER", "nvidia").lower()
         output_prompt = self._leer_texto(settings, "OUTPUT_MODERATION_PROMPT_FILE", "prompts/output_moderation.yaml")
         self.output_moderation_prompt_path = (config_path.resolve().parent / output_prompt).resolve()
