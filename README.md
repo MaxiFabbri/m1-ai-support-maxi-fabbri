@@ -98,22 +98,26 @@ El flujo de una consulta es:
 
 ```text
 main.py
-  1. La CLI recibe la consulta.
-  2. Se cargan config.toml, las variables de .env y los umbrales de moderación.
-  3. El middleware aplica sanitize_user a la consulta; si devuelve False, termina.
-  4. Se envía el texto del cliente a la API de moderación de OpenAI.
-  4.5. ModerationResponse valida los scores con Pydantic antes de evaluar umbrales.
-  5. Se decide Allow, Flag o Block. Solo Allow permite crear PromptBuilder
-     y armar los mensajes desde el YAML. Flag y Block detienen la consulta.
-     Con --solo-moderacion también se termina antes de crear PromptBuilder.
-  6. ResponseHandler envía el prompt mediante Router y valida con SupportResponse.
-     Si falla la validación, ResponseValidator reconsulta hasta MAX_INTENTOS.
-  7. La CLI muestra el primer resultado válido y el consumo de la última llamada.
+  1. flow.recolectar_datos(): consulta, opciones de CLI, configuración y umbrales.
+  2. flow.guardrail_entrada(): sanitización y moderación de la consulta.
+  3. flow.consultar_modelo(): prompt, llamada y validación de la respuesta.
+  4. flow.guardrail_salida(): sanitización y moderación de answer y actions.
+  5. flow.mostrar_resultados(): JSON aprobado para la terminal.
 ```
+
+`SupportFlow` reúne estas etapas en métodos pequeños y reutiliza los componentes
+existentes. Guarda los datos de la consulta en sus atributos para que `main.py`
+no tenga que pasar muchos parámetros entre pasos.
+Si se usa `--solo-moderacion`, el flujo termina después del guardrail de entrada,
+sin crear el prompt ni llamar al modelo de soporte.
+`main.py` tiene un solo `except`, que delega la presentación del error, y un
+`finally`, que intenta guardar el log antes de mostrar un resultado aprobado.
+Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 
 | Archivo | Responsabilidad |
 | --- | --- |
 | `src/main.py` | Coordinar los pasos de la aplicación. |
+| `src/support_flow.py` | Implementar cada etapa del flujo y conservar los datos de la consulta. |
 | `src/cli.py` | Recibir argumentos y mostrar respuestas y errores. |
 | `src/config.py` | Cargar y comprobar las opciones de `config.toml`. |
 | `src/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
@@ -314,7 +318,7 @@ Las reglas actuales son:
   No representa Allow, Flag o Block ni acciones ya realizadas.
 - Los cuatro campos son obligatorios y no se aceptan campos adicionales.
 
-`main.py` crea el manejador y le pide una respuesta validada:
+`SupportFlow.consultar_modelo()` crea el manejador y le pide una respuesta validada:
 
 ```python
 handler = ResponseHandler(router)
@@ -380,22 +384,45 @@ desactivados. La suma del consumo de todos los intentos todavía está pendiente
 
 ## Errores tipados
 
-`src/errors.py` contiene las mismas dos clases del ejemplo de clase, ambas
-heredadas directamente de `Exception`:
+`src/errors.py` define `ErrorAplicacion`, una clase base que hereda de `Exception`.
+Cada error propio hereda de ella y declara su `status_code` en un solo lugar:
 
-- `ConsultaInvalidaError`: consulta vacía o entrada bloqueada por seguridad. Se detecta antes de llamar al proveedor
-  y no se reintenta. La CLI comprueba la entrada y `PromptBuilder` también la
-  comprueba cuando se utiliza directamente desde Python.
-- `ContratoInvalidoError`: se agotaron los intentos sin una respuesta válida.
-  Lo lanza `ResponseValidator` con los errores de Pydantic acumulados.
+| Tipo | Código | Significado |
+| --- | --- | --- |
+| `ConsultaInvalidaError` | 400 | Consulta vacía o bloqueada por seguridad; no se reintenta. |
+| `CredencialesInvalidasError` | 401 | El proveedor rechazó las credenciales. |
+| `PermisoDenegadoError` | 403 | Las credenciales no permiten usar el recurso. |
+| `LimiteSolicitudesError` | 429 | Se alcanzó un límite de uso del proveedor. |
+| `ErrorConfiguracion` | 500 | Falta una opción o su valor es inválido. |
+| `ContratoInvalidoError` | 502 | Se agotaron los intentos sin una respuesta que cumpla el contrato. |
+| `RespuestaVaciaError` | 502 | El proveedor no devolvió texto; el validador puede reintentar. |
+| `SolicitudFallidaError` | 502 | Se agotaron los intentos ante fallos temporales del proveedor. |
+| `ProveedorNoDisponibleError` | 503 | El servicio del proveedor no está disponible. |
+| `TiempoEsperaAgotadoError` | 504 | El proveedor no respondió dentro del tiempo permitido. |
 
-Las capas que detectan el problema usan `raise`. `main.py` captura cada clase
-con un `except` separado y llama a `cli.show_error` para mostrar el nombre del
-error y su mensaje. La CLI termina con código de salida 2 en ambos casos.
-Los errores de API y configuración conservan su manejo actual.
+Los tipos nuevos quedan disponibles para el futuro controlador. Todavía no
+se convierten automáticamente los errores de los SDK a esos tipos ni se cambian
+las decisiones de reintento. Las clases existentes conservan sus códigos.
 
-Este paso conserva la CLI. `HTTPException`, los códigos HTTP 400/502 y el endpoint
-FastAPI del ejemplo se aplicarán cuando se agregue una interfaz web.
+Las capas que detectan el problema usan `raise`. `main.py` captura el fallo y lo
+delega a `SupportFlow.mostrar_error`, que registra el rechazo y llama a
+`cli.show_error`. Los errores propios se reconocen por `ErrorAplicacion`.
+La CLI obtiene el código de la excepción, imprime un JSON por stderr y termina con código
+de salida 2. Los resultados correctos siguen saliendo por stdout. Por ejemplo:
+
+```json
+{"error": {"type": "ConsultaInvalidaError", "detail": "Consulta bloqueada por el control local de seguridad.", "status_code": 400}}
+```
+
+El campo `status_code` indica el equivalente HTTP del error según la tabla.
+Las excepciones ajenas a `ErrorAplicacion` conservan el código 500. Los errores
+inesperados muestran un mensaje genérico sin publicar los detalles privados
+de la excepción.
+
+La CLI no envía respuestas HTTP: estos códigos son datos dentro del JSON.
+El código de salida de la terminal sigue siendo 2, y los errores de sintaxis
+de argumentos conservan la ayuda de argparse. No se agrega FastAPI.
+El bloque `finally` sigue intentando guardar el log incluso cuando hay un error.
 
 ## Verificación local
 
@@ -454,7 +481,8 @@ de modelos.
 - Esperar las consultas del estudiante antes de continuar.
 
 Para recorrer el código, comenzar por `main.py`, que muestra el flujo completo.
-Después estudiar un archivo por vez: `cli.py`, `config.py`, `prompt_builder.py`,
+Después leer un método de `support_flow.py` por vez y seguir los componentes
+que utiliza: `cli.py`, `config.py`, `prompt_builder.py`,
 `router.py`, `providers/base.py`, un proveedor, `support_response.py`,
 `response_handler.py` y `usage.py`.
 El backoff se retomará en una etapa posterior.

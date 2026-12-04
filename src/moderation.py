@@ -66,7 +66,7 @@ def apply_moderation_policy(scores: dict, thresholds: dict, *, etapa: str, query
     if query_log is not None:
         query_log.record_moderation(result)
     # Se imprimen solo los resultados del control, sin repetir el texto recibido.
-    print(json.dumps({"moderation": result}, ensure_ascii=False), file=sys.stderr)
+    # print(json.dumps({"moderation": result}, ensure_ascii=False), file=sys.stderr)
     if result["action"] == "Block":
         raise error_type(f"{subject} bloqueada por los scores de moderación.")
     if result["action"] == "Flag":

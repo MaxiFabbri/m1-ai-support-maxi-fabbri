@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from main import main
+from config import AppConfig
 from query_log import QueryLog
 from support_response import SupportResponse
 
@@ -76,21 +77,25 @@ class QueryLoggingFlowTests(unittest.TestCase):
             'OUTPUT_MODERATION_PROMPT_FILE = "output_prompt.yaml"\nMAX_INTENTOS = 2\n'
             'LOG_FILE = "logs/test_queries.jsonl"\n', encoding="utf-8"
         )
-        for target, source in (("prompt.yaml", "support_prompt_v7.yaml"), ("output_prompt.yaml", "output_moderation.yaml")):
-            (self.project / target).write_text((self.root / "prompts" / source).read_text(encoding="utf-8"), encoding="utf-8")
+        active_prompt = AppConfig(self.root / "config.toml").prompt_path
+        for target, source in (
+            ("prompt.yaml", active_prompt),
+            ("output_prompt.yaml", self.root / "prompts" / "output_moderation.yaml"),
+        ):
+            (self.project / target).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
         def start(patcher):
             value = patcher.start()
             self.addCleanup(patcher.stop)
             return value
 
-        start(patch("main.__file__", str(self.project / "src" / "main.py")))
-        start(patch("main.load_dotenv"))
+        start(patch("support_flow.__file__", str(self.project / "src" / "support_flow.py")))
+        start(patch("support_flow.load_dotenv"))
         start(patch.dict(os.environ, {"OUTPUT_MODERATION_MODEL_ID": "judge-model"}))
-        start(patch("main.load_thresholds", return_value=THRESHOLDS))
+        start(patch("support_flow.load_thresholds", return_value=THRESHOLDS))
         start(patch("response_validator.sleep"))
         self.api = start(patch("moderation.moderate_openai"))
-        self.router = start(patch("main.Router")).return_value
+        self.router = start(patch("support_flow.Router")).return_value
         self.judge = start(patch("output_moderation.Router")).return_value
         self.router.primary = "gemini"
         self.router.adapters = {"gemini": SimpleNamespace(model="support-model")}

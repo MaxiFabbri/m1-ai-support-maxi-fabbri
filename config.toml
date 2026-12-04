@@ -15,7 +15,7 @@ RETRY_BASE_SECONDS = 1.0
 RETRY_MAX_SECONDS = 8.0
 
 # Modelo evaluador de salida: usa las credenciales del proveedor elegido.
-OUTPUT_MODERATION_PROVIDER = "nvidia"
+OUTPUT_MODERATION_PROVIDER = "openai"
 OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"
 
 # Una entrada JSON por consulta, incluidas las que se rechazan.

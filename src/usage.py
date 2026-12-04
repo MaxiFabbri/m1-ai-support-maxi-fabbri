@@ -12,4 +12,4 @@ def mostrar_usage(usage) -> None:
         print("null", file=sys.stderr)
         return
 
-    print(usage.model_dump_json(indent=2, exclude_unset=True), file=sys.stderr)
+    # print(usage.model_dump_json(indent=2, exclude_unset=True), file=sys.stderr)

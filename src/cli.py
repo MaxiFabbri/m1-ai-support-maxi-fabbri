@@ -1,5 +1,8 @@
 import argparse
+import json
+import sys
 
+from errors import ErrorAplicacion
 from usage import mostrar_usage
 
 
@@ -23,5 +26,15 @@ class SupportCLI:
         mostrar_usage(usage)
         print(answer)
 
-    def show_error(self, message: str) -> None:
-        self.parser.error(message)
+    def show_error(self, error: Exception, detail: str | None = None) -> None:
+        """Muestra un error tipado como JSON y termina la ejecución con código 2."""
+        status_code = error.status_code if isinstance(error, ErrorAplicacion) else 500
+        response = {
+            "error": {
+                "type": type(error).__name__,
+                "detail": str(error) if detail is None else detail,
+                "status_code": status_code,
+            }
+        }
+        print(json.dumps(response, ensure_ascii=False), file=sys.stderr)
+        raise SystemExit(2)
