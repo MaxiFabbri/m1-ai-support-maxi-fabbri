@@ -28,7 +28,7 @@ def moderate_openai(texto: str) -> dict:
     }
 
 
-def moderation_middleware(texto: str, thresholds: dict | None = None, *, query_log: QueryLog | None = None, config: AppConfig | None = None) -> dict:
+def moderation_middleware(texto: str, thresholds: dict | None = None, *, query_log: QueryLog | None = None, config: AppConfig | None = None, metrics=None) -> dict:
     """Sanitiza y clasifica la entrada con la API Moderations."""
     if query_log is not None:
         query_log.set_stage("sanitizacion_entrada")
@@ -43,7 +43,7 @@ def moderation_middleware(texto: str, thresholds: dict | None = None, *, query_l
         thresholds = load_thresholds()
     if config is None:
         config = AppConfig(Path(__file__).resolve().parent.parent.parent / "config.toml")
-    moderator = InputModerator(config)
+    moderator = InputModerator(config, metrics)
     validated_response = moderator.moderate(texto, moderate_openai, query_log)
     return apply_moderation_policy(validated_response.scores, thresholds, etapa="entrada", query_log=query_log)
 

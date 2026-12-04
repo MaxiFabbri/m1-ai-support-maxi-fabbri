@@ -1,8 +1,11 @@
+from time import perf_counter
+
 from support_flow import SupportFlow
 
 
 def main() -> None:
     """Coordina los pasos para responder una consulta desde la terminal."""
+    started = perf_counter()
     flow = SupportFlow()
     try:
         flow.recolectar_datos()
@@ -10,12 +13,11 @@ def main() -> None:
         if not flow.solo_moderacion:
             flow.consultar_modelo()
             flow.guardrail_salida()
+        flow.metrics.status = "success"
     except Exception as error:
         flow.mostrar_error(error)
     finally:
-        flow.guardar_log()
-
-    flow.mostrar_resultados()
+        flow.finalizar(started)
 
 
 if __name__ == "__main__":

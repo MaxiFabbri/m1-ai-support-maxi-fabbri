@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import perf_counter
 
 from dotenv import load_dotenv
 
@@ -10,6 +11,7 @@ from guardrails.moderation_policy import load_thresholds
 from guardrails.output_moderation import OutputModerator
 from llm.prompt_builder import PromptBuilder
 from registros.query_log import QueryLog
+from registros.metrics_log import MetricsLog
 from llm.response_handler import ResponseHandler
 from llm.router import Router
 
@@ -22,6 +24,7 @@ class SupportFlow:
         self.project_dir = Path(__file__).resolve().parent.parent
         self.query_log = None
         self.response = None
+        self.metrics = MetricsLog()
 
     def recolectar_datos(self) -> None:
         """Recibe la consulta y carga la configuración necesaria para ejecutarla."""
@@ -34,13 +37,17 @@ class SupportFlow:
         )
         self.query_log.set_stage("configuracion")
         self.config = AppConfig(self.project_dir / "config.toml")
+        self.metrics.prices = self.config.llm_prices
         self.query_log.path = self.config.log_path
         load_dotenv(self.project_dir / ".env")
         self.thresholds = load_thresholds()
 
     def guardrail_entrada(self) -> None:
         """Sanitiza y modera la consulta antes de preparar el prompt."""
-        moderation_middleware(self.consulta, self.thresholds, query_log=self.query_log, config=self.config)
+        moderation_middleware(
+            self.consulta, self.thresholds, query_log=self.query_log,
+            config=self.config, metrics=self.metrics,
+        )
         if self.solo_moderacion:
             self.query_log.approve()
 
@@ -50,6 +57,7 @@ class SupportFlow:
         builder = PromptBuilder(self.consulta, self.config.prompt_path)
         messages = builder.build_messages()
         self.router = Router(self.config)
+        self.router.metrics = self.metrics
         self.query_log.set_stage("falla_modelo")
         handler = ResponseHandler(
             self.router, max_intentos=self.config.max_intentos,
@@ -62,7 +70,7 @@ class SupportFlow:
     def guardrail_salida(self) -> None:
         """Sanitiza y modera answer y actions antes de aprobar la respuesta."""
         output_text = "\n".join([self.response.answer] + self.response.actions)
-        moderator = OutputModerator(self.config, self.router)
+        moderator = OutputModerator(self.config, self.router, self.metrics)
         moderator.moderate(output_text, self.thresholds, query_log=self.query_log)
         self.query_log.approve(self.response)
 
@@ -74,6 +82,8 @@ class SupportFlow:
 
     def mostrar_error(self, error: Exception) -> None:
         """Registra el fallo y muestra el error tipado con el mensaje apropiado."""
+        self.metrics.status = "error"
+        self.metrics.error_type = type(error).__name__
         if self.query_log is not None:
             self.query_log.reject(error)
         if isinstance(error, (ErrorAplicacion, ValueError, RuntimeError)):
@@ -88,4 +98,32 @@ class SupportFlow:
         try:
             self.query_log.save()
         except (OSError, ValueError, TypeError) as error:
+            self.metrics.status = "error"
+            self.metrics.error_type = type(error).__name__
             self.cli.show_error(error, detail="No se pudo guardar el log de la consulta.")
+
+    def finalizar(self, started: float) -> None:
+        """Guarda la consulta, muestra el resultado y cierra sus métricas."""
+        if self.query_log is None:
+            return  # --help y errores de argumentos no llegaron a crear una consulta.
+        try:
+            self.guardar_log()
+            if self.metrics.status == "success":
+                self.mostrar_resultados()
+        except Exception as error:
+            self.mostrar_error(error)
+        finally:
+            self.guardar_metricas(started)
+
+    def guardar_metricas(self, started: float) -> None:
+        """Cierra el tiempo total y agrega las métricas al archivo."""
+        if self.metrics.status == "pending":
+            self.metrics.status = "error"
+            self.metrics.error_type = "InterruptedError"
+        # Incluye la impresión del resultado y las esperas, no la escritura
+        # de este mismo registro ni el arranque de Python y sus imports.
+        self.metrics.latency_s = round(perf_counter() - started, 6)
+        try:
+            self.metrics.save()
+        except (OSError, ValueError, TypeError) as error:
+            self.cli.show_error(error, detail="No se pudo guardar el log de métricas.")

@@ -34,6 +34,9 @@ OUTPUT_SCORES = SAFE_SCORES | {"privacy": 0.01}
 
 class ApplicationTests(unittest.TestCase):
     def setUp(self):
+        metrics_patch = patch("support_flow.MetricsLog.save")
+        metrics_patch.start()
+        self.addCleanup(metrics_patch.stop)
         log_patch = patch("support_flow.QueryLog.save")
         self.save_log = log_patch.start()
         self.addCleanup(log_patch.stop)

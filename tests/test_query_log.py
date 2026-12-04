@@ -95,6 +95,7 @@ class QueryLoggingFlowTests(unittest.TestCase):
 
         start(patch("support_flow.__file__", str(self.project / "src" / "support_flow.py")))
         start(patch("support_flow.load_dotenv"))
+        start(patch("support_flow.MetricsLog.save"))
         start(patch.dict(os.environ, {"OUTPUT_MODERATION_MODEL_ID": "judge-model"}))
         start(patch("support_flow.load_thresholds", return_value=THRESHOLDS))
         start(patch("llm.response_validator.sleep"))

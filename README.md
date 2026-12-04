@@ -88,11 +88,72 @@ producen un mensaje de error y código de salida 2. Las consultas vacías se
 identifican como `ConsultaInvalidaError`; agotar las respuestas inválidas se
 identifica como `ContratoInvalidoError`.
 
-La CLI muestra el resultado validado como JSON por stdout y el consumo original
-del SDK por stderr. El consumo mostrado corresponde a la última llamada realizada.
-También imprime por stderr el objeto `moderation`, con `scores`, la decisión
-`action` y el detalle por categoría principal. `--solo-moderacion` termina después de ese control, sin consultar al
-asistente de soporte ni mostrar consumo de generación.
+La CLI muestra el resultado validado como JSON por stdout y los errores por stderr.
+`--solo-moderacion` termina después del control de entrada, sin consultar al
+asistente de soporte. El consumo se registra en el log de métricas.
+
+## Métricas por consulta
+
+Cada ejecución con una consulta agrega una línea a `data/metrics.jsonl`, incluso
+si se rechaza o termina con un error. El archivo se crea al usar la CLI y no se
+versiona. Los registros anteriores no se sobrescriben.
+
+| Campo | Qué mide |
+| --- | --- |
+| `request_id`, `timestamp` | Identificador de la consulta y fecha de inicio en UTC. |
+| `status`, `error_type` | Resultado de la consulta y tipo de error, si ocurrió. |
+| `prompt_tokens`, `completion_tokens`, `total_tokens` | Suma de los tokens informados por los proveedores. |
+| `usage_complete` | `false` si algún intento no informó todos sus contadores. Los totales disponibles son parciales. |
+| `latency_s` | Tiempo desde la entrada a `main()` hasta mostrar el resultado o error, incluyendo configuración, controles y esperas entre reintentos. |
+| `llm_latency_s` | Suma del tiempo de los intentos, sin las esperas entre ellos. |
+| `cost_usd` | Suma de costos estimados. Es `null` si falta el costo de algún intento. |
+| `stages` | Resumen por `input_moderation`, `support` y `output_moderation`. |
+| `calls` | Detalle de cada intento: etapa, proveedor, modelo, tokens, latencia, costo y tarifa aplicada. |
+
+El reloj usa `perf_counter()`, que mide duración sin depender de cambios en la
+hora del sistema. El total incluye la escritura del log de consultas, pero no
+la escritura del propio registro de métricas, el arranque de Python o los imports.
+La latencia por etapa es la suma de sus llamadas, no la duración completa del guardrail.
+`received` en una llamada significa que devolvió texto; ese texto todavía puede
+fallar la validación o moderación. En tal caso su consumo igualmente se cuenta.
+
+Un intento fallido no vuelve a utilizar el `usage` del anterior. Las respuestas
+vacías y los JSON inválidos también consumen tokens y se incluyen cuando el SDK
+informa ese consumo. No se guardan prompts, respuestas ni mensajes privados de
+las excepciones en el log de métricas.
+
+Las tarifas están en `LLM_PRICES`, debajo de `LLM_PROVIDERS` en `config.toml`:
+
+```toml
+LLM_PRICES = [
+    { provider = "openai", model = "gpt-4.1-mini", prompt_usd_per_token = 0.0000004, completion_usd_per_token = 0.0000016, cached_prompt_usd_per_token = 0.0000001 },
+]
+```
+
+Los valores son USD por **un token**. Por ejemplo, USD 0.40 por millón equivale
+a `0.0000004` por token. La tarifa debe coincidir con el proveedor y el ID del
+modelo utilizado, también para los modelos alternativos y los overrides de
+moderación. Al cambiar un ID en `.env`, agregá su tarifa. Una tarifa ausente
+produce costo `null`; una tarifa en cero representa acceso gratuito.
+
+La fórmula es entrada sin caché × tarifa de entrada + entrada en caché × tarifa
+de caché + salida × tarifa de salida. `cached_prompt_usd_per_token` es opcional;
+si se omite, la entrada en caché usa la tarifa normal. Gemini suma sus tokens
+de razonamiento a los de salida; OpenAI ya los incluye en `completion_tokens`.
+Las tarifas configuradas son referencias estándar para llamadas de texto, sin
+impuestos, herramientas, almacenamiento ni ajustes comerciales de la cuenta.
+Se conservan en cada registro para entender cómo se obtuvo la estimación.
+
+Las referencias iniciales son [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini)
+y [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
+En un acceso gratuito, cambiá las tarifas correspondientes a cero. NVIDIA
+queda sin tarifa activa hasta completar la del acceso utilizado.
+
+El endpoint [Moderations de OpenAI es gratuito](https://help.openai.com/en/articles/4936833-is-the-moderation-endpoint-free-to-use)
+y no informa consumo de tokens: su llamada tiene costo `0` y tokens `null`.
+No se inventan tokens a partir del texto. Si una consulta se rechaza localmente
+sin llamar a ninguna API, sus tokens y costo son `0`. Si ningún intento informa
+un contador, ese contador se guarda como `null`.
 
 ## Organización y responsabilidades
 
@@ -155,7 +216,8 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | `src/llm/providers/gemini_provider.py` | Consultar Gemini. |
 | `src/llm/providers/openai_provider.py` | Consultar OpenAI. |
 | `src/llm/providers/nvidia_provider.py` | Consultar NVIDIA. |
-| `src/registros/usage.py` | Mostrar el consumo original del SDK por stderr. |
+| `src/registros/usage.py` | Normalizar los nombres de consumo de los distintos SDK. |
+| `src/registros/metrics_log.py` | Acumular tokens, costos y llamadas, y agregar una línea de métricas por consulta. |
 
 `PromptBuilder(prompt, prompt_path)` mantiene la forma que veníamos usando.
 Sus métodos separan lectura del YAML, validación de la consulta, validación de
@@ -247,7 +309,7 @@ en un mensaje con rol `user`, como en el flujo actual.
 
 Los proveedores reciben `ask(messages, parameters)` y devuelven un `str`.
 Cada uno guarda el consumo original en `last_usage`. El router lo expone mediante
-`obtener_usage()` para que la CLI lo muestre. Los proveedores no leen plantillas
+`obtener_usage()` y registra cada intento en `MetricsLog`. Los proveedores no leen plantillas
 ni imprimen resultados. `ResponseHandler` valida el texto con `SupportResponse`.
 `main.py` recibe el objeto validado y lo serializa a JSON para su presentación.
 
@@ -557,7 +619,7 @@ del modelo y su dataset siguen pendientes.
 
 1. Conectar las opciones de salida JSON específicas de cada proveedor.
 2. Ampliar progresivamente la política de intentos y el manejo de límites temporales.
-3. Registrar tokens, latencia y costo estimado en `data/metrics.jsonl`.
+3. Ya implementado: registrar tokens, latencia y costo estimado en `data/metrics.jsonl`.
 4. Ampliar el control básico de entrada y agregar controles de salida.
 5. Construir al menos 30 casos etiquetados y un runner de evals por comando.
 6. Comparar prompts y modelos con resultados globales y por categoría.

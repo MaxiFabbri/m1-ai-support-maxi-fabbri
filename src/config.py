@@ -1,4 +1,5 @@
 import tomllib
+from math import isfinite
 from pathlib import Path
 
 from llm.model_order import ModelOrder
@@ -11,6 +12,7 @@ class AppConfig:
     def __init__(self, config_path: Path):
         settings = self._leer_configuracion(config_path)
         self.model_order = ModelOrder(settings.get("LLM_PROVIDERS"))
+        self.llm_prices = self._leer_precios(settings)
         prompt_file = self._leer_texto(settings, "PROMPT_FILE")
         self.prompt_path = (config_path.resolve().parent / prompt_file).resolve()
         log_file = self._leer_texto(settings, "LOG_FILE", "logs/queries.jsonl")
@@ -44,3 +46,25 @@ class AppConfig:
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} debe ser un texto no vacío en config.toml.")
         return value.strip()
+
+    def _leer_precios(self, settings: dict) -> list[dict]:
+        prices = settings.get("LLM_PRICES", [])
+        if not isinstance(prices, list):
+            raise ValueError("LLM_PRICES debe ser una lista de tarifas en config.toml.")
+        models = set()
+        for price in prices:
+            if not isinstance(price, dict):
+                raise ValueError("Cada tarifa de LLM_PRICES debe ser una tabla.")
+            provider = self._leer_texto(price, "provider")
+            model = self._leer_texto(price, "model")
+            price["provider"], price["model"] = provider, model
+            if provider not in ("openai", "gemini", "nvidia") or (provider, model) in models:
+                raise ValueError("LLM_PRICES debe usar proveedores conocidos y no repetir proveedor/modelo.")
+            models.add((provider, model))
+            for field in ("prompt_usd_per_token", "completion_usd_per_token", "cached_prompt_usd_per_token"):
+                if field == "cached_prompt_usd_per_token" and field not in price:
+                    continue
+                rate = price.get(field)
+                if type(rate) not in (int, float) or not isfinite(rate) or rate < 0:
+                    raise ValueError(f"{field} debe ser un número finito mayor o igual a cero en LLM_PRICES.")
+        return prices

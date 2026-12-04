@@ -188,7 +188,7 @@ class SupportFallbackTests(unittest.TestCase):
         self.adapters["gemini"].ask.assert_called_once()
         self.adapters["nvidia"].ask.assert_called_once()
         self.adapters["openai"].ask.assert_not_called()
-        moderator.assert_called_once_with(self.config, self.router)
+        moderator.assert_called_once_with(self.config, self.router, flow.metrics)
 
 
 if __name__ == "__main__":

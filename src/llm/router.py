@@ -1,3 +1,6 @@
+import os
+from time import perf_counter
+
 from config import AppConfig
 from llm.providers import GeminiProvider, NvidiaProvider, OpenAIProvider
 
@@ -7,6 +10,8 @@ class Router:
 
     def __init__(self, config: AppConfig, provider=None, *, model_id: str | None = None):
         self.config = config
+        self.metrics = None
+        self.stage = "support"
         self.adapters = self._crear_adaptadores()
         self.provider_order = config.model_order.ordered(provider)
         self.primary = self.provider_order[0]
@@ -26,7 +31,23 @@ class Router:
             raise ValueError(f"El proveedor '{self.primary}' todavía no está implementado.")
 
     def ask(self, messages, parameters) -> str:
-        return self.adapters[self.primary].ask(messages, parameters)
+        adapter = self.adapters[self.primary]
+        # Evita reutilizar el usage del intento anterior si este falla.
+        adapter.last_usage = None
+        started = perf_counter()
+        error = None
+        try:
+            return adapter.ask(messages, parameters)
+        except Exception as caught:
+            error = caught
+            raise
+        finally:
+            if self.metrics is not None:
+                model = adapter.model_override or os.getenv(f"{self.primary.upper()}_MODEL_ID", "").strip() or adapter.model
+                self.metrics.record_call(
+                    self.stage, self.primary, model, adapter.last_usage,
+                    perf_counter() - started, error,
+                )
 
     def seleccionar_proveedor(self, provider: str) -> None:
         if provider not in self.provider_order:

@@ -18,9 +18,10 @@ from guardrails.sanitizer import sanitize_user
 class OutputModerator:
     """Evalúa el texto de answer y actions antes de mostrar la respuesta."""
 
-    def __init__(self, config, support_router):
+    def __init__(self, config, support_router, metrics=None):
         self.config = config
         self.support_router = support_router
+        self.metrics = metrics
         self.last_usage = None
         self.calls = CallHandler(config)
 
@@ -72,6 +73,8 @@ class OutputModerator:
                 f"Completá {provider.upper()}_MODEL_ID (o OUTPUT_MODERATION_MODEL_ID para el primer evaluador)."
             )
         judge = Router(self.config, provider, model_id=model_id)
+        judge.metrics = self.metrics
+        judge.stage = "output_moderation"
         validated = self.calls.llamar(lambda: ResponseValidator.validate(
             judge.ask(messages, parameters), OutputModerationResponse,
         ))

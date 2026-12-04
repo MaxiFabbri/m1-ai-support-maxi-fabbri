@@ -3,13 +3,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from registros.usage import normalizar_usage
+
 
 class MetricsLog:
-    """Prepara las métricas de una consulta y las agrega a un archivo JSONL.
-
-    Por ahora recibe los valores; todavía no mide tiempos, acumula tokens ni
-    calcula costos. Cada consulta debe crear su instancia y llamar save una vez.
-    """
+    """Acumula las llamadas de una consulta y agrega una línea al JSONL."""
 
     def __init__(self, request_id: str | None = None):
         project_dir = Path(__file__).resolve().parent.parent.parent
@@ -18,12 +16,55 @@ class MetricsLog:
         self.timestamp = datetime.now(timezone.utc).isoformat()
         self.status = "pending"
 
-        # None se guarda como null: un dato desconocido es distinto de cero.
-        self.prompt_tokens: int | None = None
-        self.completion_tokens: int | None = None
-        self.total_tokens: int | None = None
+        self.error_type = None
+        self.prices = []
+        self.calls = []
         self.latency_s: float | None = None
-        self.cost_usd: float | None = None
+
+    def record_call(self, stage, provider, model, usage, latency_s, error=None) -> None:
+        """Guarda cada intento, incluso si después hay un retry o un fallback."""
+        tokens = normalizar_usage(usage, provider)
+        price = next((item for item in self.prices
+                      if item["provider"] == provider and item["model"] == model), None)
+        self.calls.append({
+            "stage": stage,
+            "provider": provider,
+            "model": model,
+            "status": "error" if error is not None else "received",
+            "error_type": type(error).__name__ if error is not None else None,
+            **tokens,
+            "latency_s": round(latency_s, 6),
+            "cost_usd": self._calcular_costo(tokens, price),
+            "pricing": price.copy() if price is not None else None,
+        })
+
+    def _calcular_costo(self, tokens, price):
+        if price is None:
+            return None
+        # Una tarifa gratuita es conocida aunque el endpoint no informe tokens.
+        if price["prompt_usd_per_token"] == price["completion_usd_per_token"] == 0:
+            return 0.0
+        prompt, completion = tokens["prompt_tokens"], tokens["completion_tokens"]
+        if prompt is None or completion is None:
+            return None
+        cached = tokens["cached_prompt_tokens"]
+        cached_rate = price.get("cached_prompt_usd_per_token", price["prompt_usd_per_token"])
+        return round((prompt - cached) * price["prompt_usd_per_token"]
+                     + cached * cached_rate
+                     + completion * price["completion_usd_per_token"], 12)
+
+    def _resumir(self, calls):
+        """Suma lo informado y señala si faltó usage en algún intento."""
+        result = {"calls_count": len(calls)}
+        token_fields = ("prompt_tokens", "completion_tokens", "total_tokens")
+        for field in token_fields:
+            values = [call[field] for call in calls if call[field] is not None]
+            result[field] = sum(values) if values or not calls else None
+        result["usage_complete"] = all(call[field] is not None for call in calls for field in token_fields)
+        result["llm_latency_s"] = round(sum(call["latency_s"] for call in calls), 6)
+        costs = [call["cost_usd"] for call in calls]
+        result["cost_usd"] = round(sum(costs), 12) if all(cost is not None for cost in costs) else None
+        return result
 
     def save(self) -> None:
         """Agrega una línea UTF-8 sin sobrescribir las consultas anteriores."""
@@ -31,11 +72,14 @@ class MetricsLog:
             "request_id": self.request_id,
             "timestamp": self.timestamp,
             "status": self.status,
-            "prompt_tokens": self.prompt_tokens,
-            "completion_tokens": self.completion_tokens,
-            "total_tokens": self.total_tokens,
+            "error_type": self.error_type,
+            **self._resumir(self.calls),
             "latency_s": self.latency_s,
-            "cost_usd": self.cost_usd,
+            "stages": {
+                stage: self._resumir([call for call in self.calls if call["stage"] == stage])
+                for stage in ("input_moderation", "support", "output_moderation")
+            },
+            "calls": self.calls,
         }
         line = json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
         self.path.parent.mkdir(parents=True, exist_ok=True)
