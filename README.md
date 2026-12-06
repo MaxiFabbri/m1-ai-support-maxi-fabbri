@@ -324,7 +324,7 @@ La exportación JSON incluye `summary` por corrida, que reúne identidad,
 aciertos, errores, costo del flujo por acierto y latencia completa. Conserva
 también resultados y desgloses detallados para futuras consultas.
 Los metadatos se leen de la corrida, nunca de la configuración actual.
-`metrics.py` aporta únicamente las funciones internas de cálculo.
+`eval_data.py` reúne el formato del historial, la correlación y los cálculos de métricas.
 El único comando para generar el informe es `summarize_evals.py`.
 
 Para evaluar otra variante por separado, elegí su YAML por argumento. Todas
@@ -368,10 +368,10 @@ Los archivos se agrupan por responsabilidad:
 
 ```text
 src/
-  main.py, support_flow.py, cli.py, config.py, errors.py
+  main.py, cli.py, config.py, errors.py, schemas.py
   llm/          # Llamadas, prompts, validación, reintentos y providers/
   guardrails/   # Sanitización y moderación de entrada y salida
-  registros/    # Logs de consultas, métricas y presentación del consumo
+  registros/    # Logs de consultas, métricas y normalización del consumo
 ```
 
 El flujo de una consulta es:
@@ -385,7 +385,7 @@ main.py
   5. flow.mostrar_resultados(): JSON aprobado para la terminal.
 ```
 
-`SupportFlow` reúne estas etapas en métodos pequeños y reutiliza los componentes
+`SupportFlow`, definido en `main.py`, reúne estas etapas en métodos pequeños y reutiliza los componentes
 existentes. Guarda los datos de la consulta en sus atributos para que `main.py`
 no tenga que pasar muchos parámetros entre pasos.
 Si se usa `--solo-moderacion`, el flujo termina después del guardrail de entrada,
@@ -396,33 +396,28 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `src/main.py` | Coordinar los pasos de la aplicación. |
-| `src/support_flow.py` | Implementar cada etapa del flujo y conservar los datos de la consulta. |
+| `src/main.py` | Coordinar e implementar las etapas mediante SupportFlow y conservar los datos de la consulta. |
 | `src/llm/call_handler.py` | Traducir errores y compartir el criterio de reintento entre soporte y moderación. |
-| `src/guardrails/input_moderation.py` | Coordinar la moderación principal y el modelo alternativo de entrada. |
+| `src/guardrails/input_moderation.py` | Sanitizar la entrada, llamar a Moderations y coordinar el modelo alternativo ante fallos técnicos. |
 | `src/guardrails/output_moderation.py` | Moderar answer y actions, cambiando de evaluador ante fallos técnicos. |
 | `src/cli.py` | Recibir argumentos y mostrar respuestas y errores. |
-| `src/config.py` | Cargar y comprobar las opciones de `config.toml`. |
+| `src/config.py` | Cargar config.toml y validar opciones, orden de modelos y tiempos de reintento sin cargar SDK. |
 | `src/llm/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
 | `src/guardrails/sanitizer.py` | Devolver si la entrada pasa el control de patrones peligrosos. |
 | `security_patterns.txt` | Definir los patrones peligrosos, uno por línea. |
-| `src/guardrails/moderation.py` | Coordinar el control de entrada y aplicar la política de scores a entrada y salida. |
-| `src/guardrails/moderation_response.py` | Validar con Pydantic el contrato de scores del moderador. |
 | `src/llm/response_validator.py` | Centralizar la validación y los reintentos con feedback para modelos de conversación. |
-| `src/guardrails/moderation_policy.py` | Leer los umbrales y decidir Allow, Flag o Block según los scores. |
+| `src/guardrails/moderation_policy.py` | Leer umbrales y aplicar la decisión Allow, Flag o Block a entrada y salida. |
 | `moderation_thresholds.json` | Editar los límites permitir y bloquear de cada categoría principal y default. |
-| `src/llm/router.py` | Seleccionar el proveedor y delegar una llamada. |
-| `src/llm/response_handler.py` | Conectar el router de soporte con la política de ResponseValidator. |
+| `src/llm/router.py` | Registrar llamadas y coordinar validación, reintentos y fallback del soporte. |
 | `src/errors.py` | Definir los errores tipados de validación, configuración, proveedores y seguridad. |
-| `src/llm/support_response.py` | Definir los cuatro campos y sus reglas de validación con Pydantic. |
+| `src/schemas.py` | Definir los contratos Pydantic de soporte, moderación de entrada y moderación de salida. |
 | `src/llm/providers/base.py` | Definir `ask` y compartir la lectura de variables de entorno. |
 | `src/llm/providers/gemini_provider.py` | Consultar Gemini. |
 | `src/llm/providers/openai_provider.py` | Consultar OpenAI. |
 | `src/llm/providers/nvidia_provider.py` | Consultar NVIDIA. |
-| `src/registros/usage.py` | Normalizar los nombres de consumo de los distintos SDK. |
-| `src/registros/metrics_log.py` | Acumular tokens, costos y llamadas, y agregar una línea de métricas por consulta. |
+| `src/registros/metrics_log.py` | Normalizar usage y acumular tokens, costos y llamadas en una línea por consulta. |
 | `evals/runner.py` | Ejecutar el dataset por la CLI y guardar los resultados de cada caso. |
-| `evals/metrics.py` | Funciones internas de tiempos, tokens y costos del informe unificado. |
+| `evals/eval_data.py` | Definir el historial unificado, correlacionar métricas y calcular tiempos, tokens y costos. |
 | `evals/summarize_evals.py` | Generar el informe único de identidad, aciertos, costos y latencia por corrida. |
 | `evals/eval_report.py` | Presentar todas las corridas en un HTML autónomo. |
 
@@ -620,7 +615,7 @@ soporte tienen estructuras distintas. El moderador de salida también usa el
 validador compartido y revisa el texto de `answer` y `actions` antes de mostrar
 el JSON completo. La confianza numérica no se envía al moderador.
 
-`src/llm/support_response.py` define `Category`, con las cuatro categorías válidas,
+`src/schemas.py` define `Category`, con las cuatro categorías válidas,
 y `SupportResponse`, que hereda de `BaseModel`.
 
 Las reglas actuales son:
@@ -913,9 +908,9 @@ simulado ni a corridas que no se hayan realizado.
 - Esperar las consultas del estudiante antes de continuar.
 
 Para recorrer el código, comenzar por `main.py`, que muestra el flujo completo.
-Después leer un método de `support_flow.py` por vez y seguir los componentes
+Después leer un método de `SupportFlow` por vez, en ese mismo archivo, y seguir los componentes
 que utiliza: `cli.py`, `config.py`, `prompt_builder.py`,
-`router.py`, `providers/base.py`, un proveedor, `support_response.py`,
-`response_handler.py` y `usage.py`.
+`router.py`, `providers/base.py`, un proveedor, `schemas.py`
+y `registros/metrics_log.py`.
 El backoff y el manejo de errores compartido están implementados en
 `llm/retry.py` y `llm/call_handler.py`.

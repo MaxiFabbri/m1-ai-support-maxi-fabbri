@@ -2,8 +2,41 @@ import tomllib
 from math import isfinite
 from pathlib import Path
 
-from llm.model_order import ModelOrder
-from llm.retry import validate_retry_delays
+
+class ModelOrder:
+    """Mantiene la prioridad de los modelos configurados, uno por proveedor."""
+
+    SUPPORTED_PROVIDERS = ("gemini", "openai", "nvidia")
+
+    def __init__(self, providers: list[str]):
+        if not isinstance(providers, list) or not providers:
+            raise ValueError("LLM_PROVIDERS debe ser una lista no vacía en config.toml.")
+        self.providers = [self._normalize(provider) for provider in providers]
+        if len(set(self.providers)) != len(self.providers):
+            raise ValueError("LLM_PROVIDERS no puede contener proveedores repetidos.")
+
+    def _normalize(self, provider: str) -> str:
+        if not isinstance(provider, str) or not provider.strip():
+            raise ValueError("Cada proveedor debe ser un texto no vacío.")
+        provider = provider.strip().lower()
+        if provider not in self.SUPPORTED_PROVIDERS:
+            raise ValueError(f"El proveedor '{provider}' todavía no está implementado.")
+        return provider
+
+    def ordered(self, preferred: str | None = None) -> list[str]:
+        """Devuelve una copia del orden y permite priorizar un proveedor explícito."""
+        if preferred is None:
+            return self.providers.copy()
+        preferred = self._normalize(preferred)
+        return [preferred] + [provider for provider in self.providers if provider != preferred]
+
+
+def validate_retry_delays(base_seconds: float, max_seconds: float) -> None:
+    for value in (base_seconds, max_seconds):
+        if type(value) not in (int, float) or not isfinite(value) or value < 0:
+            raise ValueError("Los tiempos de retry deben ser números finitos mayores o iguales a cero.")
+    if max_seconds < base_seconds:
+        raise ValueError("RETRY_MAX_SECONDS debe ser mayor o igual a RETRY_BASE_SECONDS.")
 
 
 class AppConfig:

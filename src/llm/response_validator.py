@@ -5,7 +5,8 @@ from time import sleep
 from pydantic import BaseModel, ValidationError
 
 from errors import ContratoInvalidoError, RespuestaVaciaError, SolicitudFallidaError
-from llm.retry import is_transient_error, jitter, validate_retry_delays
+from config import validate_retry_delays
+from llm.retry import is_transient_error, jitter
 
 
 ResponseModel = TypeVar("ResponseModel", bound=BaseModel)

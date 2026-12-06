@@ -1,10 +1,45 @@
-"""Funciones de métricas utilizadas por el informe unificado de evaluaciones."""
+"""Formato del historial y cálculos de métricas para evaluaciones, sin APIs."""
 
-import json
 import math
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import mean, median
+
+
+DEFAULT_STORE = Path(__file__).resolve().parents[1] / "evals" / "results" / "all_results.jsonl"
+RUN_FIELDS = ("run_id", "run_name", "prompt", "model_order", "dataset", "started_at", "finished_at",
+              "timeout_s", "executed_cases", "errors", "completed")
+
+
+def metadatos_compactos(metadata: dict) -> dict:
+    # Conserva únicamente la identidad y las opciones de ejecución de la corrida.
+    return {key: metadata[key] for key in RUN_FIELDS if key in metadata}
+
+
+def encontrar_metrica(result: dict, metrics: list[dict]) -> dict:
+    """Encuentra la métrica recién registrada por request_id o intervalo del caso."""
+    if result.get("request_id"):
+        matches = [metric for metric in metrics if metric.get("request_id") == result["request_id"]]
+    else:
+        start = datetime.fromisoformat(result["fecha"])
+        end = start + timedelta(seconds=result["latency_s"])
+        matches = [metric for metric in metrics
+                   if start <= datetime.fromisoformat(metric["timestamp"]) <= end]
+    if len(matches) != 1 or not isinstance(matches[0].get("request_id"), str):
+        raise ValueError(f"{result['id']}: se esperaba una métrica única; se encontraron {len(matches)}.")
+    return matches[0]
+
+
+def unificar_caso(result: dict, metadata: dict, metric: dict | None) -> dict:
+    metadata = metadatos_compactos(metadata)
+    return {
+        **result,
+        "run_id": metadata["run_id"],
+        "run": {key: value for key, value in metadata.items() if key != "run_id"},
+        "request_id": metric["request_id"] if metric is not None else result.get("request_id"),
+        "metrics": metric,
+    }
 
 
 TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens")
@@ -32,30 +67,6 @@ def metrica_ausente(result: dict) -> dict:
     return {"request_id": result.get("request_id"), "timestamp": result["fecha"],
             "status": "missing", "calls": [], "usage_complete": False,
             **{field: None for field in ("latency_s", "cost_usd", *TOKEN_FIELDS)}}
-
-
-def cargar_metricas(path: Path, run_id: str | None = None) -> list[dict]:
-    """Lee el JSONL y señala la línea inválida sin omitir consultas."""
-    records = []
-    with path.open(encoding="utf-8") as archivo:
-        for numero, linea in enumerate(archivo, 1):
-            if not linea.strip():
-                continue
-            try:
-                record = json.loads(linea)
-                if not isinstance(record, dict):
-                    raise ValueError("se esperaba un objeto JSON")
-                if run_id is not None and record.get("run_id") != run_id:
-                    continue
-                if "metrics" in record:
-                    record = record["metrics"] if record["metrics"] is not None else metrica_ausente(record)
-                validar_metrica(record)
-            except (ValueError, KeyError, TypeError) as error:
-                raise ValueError(f"Línea {numero}: {error}") from error
-            records.append(record)
-    if run_id is not None and not records:
-        raise ValueError(f"No se encontraron métricas para la corrida {run_id}.")
-    return records
 
 
 def resumir(items: list[dict]) -> dict:

@@ -22,7 +22,7 @@ from uuid import uuid4
 import yaml
 from dotenv import dotenv_values
 
-from eval_store import encontrar_metrica, unificar_caso
+from eval_data import encontrar_metrica, unificar_caso
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]

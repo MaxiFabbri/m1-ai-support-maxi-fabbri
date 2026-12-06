@@ -1,6 +1,9 @@
 import json
 from pathlib import Path
 
+from errors import ConsultaInvalidaError
+from registros.query_log import QueryLog
+
 
 THRESHOLDS_PATH = Path(__file__).resolve().parent.parent.parent / "moderation_thresholds.json"
 
@@ -53,3 +56,19 @@ def evaluate_scores(scores: dict, thresholds: dict) -> dict:
         if priority[action] > priority[overall]:
             overall = action
     return {"action": overall, "details": details}
+
+
+def apply_moderation_policy(scores: dict, thresholds: dict, *, etapa: str, query_log: QueryLog | None = None) -> dict:
+    """Comparte la decisión y presentación de scores entre ambos moderadores."""
+    if etapa not in ("entrada", "salida"):
+        raise ValueError("La etapa de moderación debe ser entrada o salida.")
+    subject = "Consulta" if etapa == "entrada" else "Respuesta"
+    error_type = ConsultaInvalidaError if etapa == "entrada" else RuntimeError
+    result = {"etapa": etapa, "scores": scores, **evaluate_scores(scores, thresholds)}
+    if query_log is not None:
+        query_log.record_moderation(result)
+    if result["action"] == "Block":
+        raise error_type(f"{subject} bloqueada por los scores de moderación.")
+    if result["action"] == "Flag":
+        raise error_type(f"{subject} detenida para revisión: decisión Flag de moderación.")
+    return result

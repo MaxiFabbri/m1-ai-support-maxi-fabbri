@@ -6,6 +6,7 @@ from email.utils import parsedate_to_datetime
 from google.genai.errors import APIError as GeminiAPIError
 from openai import APIConnectionError, APIStatusError
 
+from config import validate_retry_delays
 from errors import RespuestaVaciaError
 
 
@@ -24,14 +25,6 @@ try:
     TIMEOUT_ERRORS += (TimeoutException,)
 except ImportError:
     pass
-
-
-def validate_retry_delays(base_seconds: float, max_seconds: float) -> None:
-    for value in (base_seconds, max_seconds):
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-            raise ValueError("Los tiempos de retry deben ser números finitos mayores o iguales a cero.")
-    if max_seconds < base_seconds:
-        raise ValueError("RETRY_MAX_SECONDS debe ser mayor o igual a RETRY_BASE_SECONDS.")
 
 
 def _retry_after_seconds(error: Exception) -> float | None:

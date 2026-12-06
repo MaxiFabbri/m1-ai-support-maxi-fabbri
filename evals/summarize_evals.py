@@ -6,9 +6,11 @@ import math
 from datetime import datetime
 from pathlib import Path
 
-from eval_store import DEFAULT_STORE, metadatos_compactos
+from eval_data import (
+    DEFAULT_STORE, metadatos_compactos, generar_resumen,
+    metrica_ausente, resumir, validar_metrica,
+)
 from eval_report import render_informe
-from metrics import generar_resumen, metrica_ausente, resumir, validar_metrica
 
 
 CATEGORIES = ("billing", "technical", "account", "other")

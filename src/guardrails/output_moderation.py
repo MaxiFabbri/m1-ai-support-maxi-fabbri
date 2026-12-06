@@ -5,8 +5,8 @@ from errors import (
     PermisoDenegadoError, LimiteSolicitudesError, ErrorConfiguracion,
     ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from guardrails.moderation import apply_moderation_policy
-from guardrails.output_moderation_response import OutputModerationResponse
+from guardrails.moderation_policy import apply_moderation_policy
+from schemas import OutputModerationResponse
 from llm.prompt_builder import PromptBuilder
 from llm.call_handler import CallHandler
 from registros.query_log import QueryLog

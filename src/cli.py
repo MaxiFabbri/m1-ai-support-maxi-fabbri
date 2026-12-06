@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 from errors import ErrorAplicacion
-from registros.usage import mostrar_usage
 
 
 class SupportCLI:
@@ -28,7 +27,8 @@ class SupportCLI:
         return self.parser.parse_args()
 
     def show_response(self, answer: str, usage) -> None:
-        mostrar_usage(usage)
+        if usage is None:
+            print("null", file=sys.stderr)
         print(answer)
 
     def show_error(self, error: Exception, detail: str | None = None) -> None:
