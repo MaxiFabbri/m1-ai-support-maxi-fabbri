@@ -6,7 +6,6 @@
 - Dataset: `evals/dataset.jsonl` · 40 casos medidos · 19 ambiguos o difíciles · billing: 10, technical: 10, account: 10, other: 10.
   - SHA-256: `c18338a8df0f877a791bbabd56fbc72a372bf1659938298b83f05a5a1116884e`.
 - Umbrales técnicos de clasificación: **80% global** y **85% en cada categoría**.
-- La nota del proyecto se evalúa con la rúbrica de la sección 5: **70/100** para aprobar y **81–100** para superar lo esperado. El porcentaje de aciertos no equivale a esa nota.
 - Escenario de escala: **12,000 consultas/mes**. El valor predeterminado es 400 tickets/día × 30 días, suponiendo que todos pasan por el flujo.
 
 | Corrida | Prompt | Orden de proveedores | Temperature | Support observado |
@@ -58,37 +57,3 @@ Se compara la categoría obtenida con la esperada. Los errores y rechazos cuenta
 | Corrida B · v2 | 8d91725d-f332-4f91-93f8-a1c397456acd | 2026-12-06T19:45:58.361063+00:00 | 1 | 0 | 0 | 0.01910030 |
 | Corrida C · v3 | b3778ae4-0d48-4b13-b6a7-7d0fb8738a6e | 2026-12-06T19:49:52.941315+00:00 | 0 | 2 | 0 | 0.01353330 |
 | Corrida D · v4 | f29c2940-9bcd-473c-b39d-ab202a8413ff | 2026-12-06T19:53:28.653228+00:00 | 0 | 1 | 0 | 0.01524130 |
-
-## 5. Rúbrica de evaluación del proyecto
-
-La corrección contempla seis categorías. En cada una corresponde asignar un nivel: **Excelente / Satisfactorio / Insuficiente**. Las categorías de esta rúbrica son aspectos del proyecto; billing, technical, account y other son categorías de tickets.
-
-La consigna no especifica ponderaciones, puntos por nivel ni una fórmula para calcular la nota a partir de las evals. Los niveles y el puntaje final quedan pendientes de corrección; las evidencias siguientes orientan esa revisión.
-
-| Categoría de la rúbrica | Evidencia y revisión requerida | Nivel (completar) |
-| --- | --- | --- |
-| Funcionalidad y contrato JSON | src/main.py, src/schemas.py y src/llm/: revisar al menos dos proveedores configurables, contrato, reintentos y casos borde. La sección 4 registra errores y rechazos. | Pendiente |
-| Suite de evals y dataset | evals/dataset.jsonl, evals/runner.py y secciones 1–3: revisar al menos 30 casos etiquetados, cobertura, automatización y claridad del informe. | Pendiente |
-| Context engineering y prompting | prompts/*.yaml, prompts/CHANGELOG.md y secciones 1–3: comparar versiones y completar la decisión final con evidencia de las corridas. | Pendiente |
-| Seguridad y guardrails | src/guardrails/ y prompts de moderación: revisar entrada, salida y mitigación de injection/jailbreak. Si se aborda el bonus, aportar los 10 casos adversariales y su efecto medido. | Pendiente |
-| Observabilidad y métricas | data/metrics.jsonl, historial unificado y secciones 3 y 4: revisar tokens, latencia y costo por request, trazabilidad y datos faltantes. | Pendiente |
-| Repositorio, README y extra credits | README.md, .env.example, requirements.txt y código: revisar instalación, documentación, modularidad y evidencia del extra credit elegido. | Pendiente |
-
-**Puntaje final de la rúbrica (completar por la corrección):** ___ / 100.
-
-| Puntaje final | Resultado según la consigna |
-| --- | --- |
-| Menor que 70/100 | No alcanza el mínimo de aprobación |
-| Desde 70/100 y menor que 81/100 | Aprueba |
-| De 81/100 a 100/100 | Supera lo esperado |
-
-Los estados Cumple/No cumple y las marcas de la sección 2 se refieren exclusivamente a los umbrales técnicos de clasificación. La nota de la rúbrica requiere además evaluar los restantes aspectos del proyecto.
-
-## Conclusión
-
-- Cumplen umbrales y tienen la corrida completa: Corrida A · v1, Corrida B · v2, Corrida C · v3, Corrida D · v4.
-- Mejor score observado: **Corrida A · v1, Corrida B · v2, Corrida D · v4** con **97.5%**.
-- Menor costo por acierto entre las corridas que cumplen: **Corrida C · v3**, **USD 0.00035614**.
-- Pasar de Corrida C · v3 a Corrida D · v4 cambia el costo mensual estimado en **+USD 0.51** y el score en **+2.50 puntos porcentuales**, para 12,000 consultas/mes.
-
-**Decisión (completar a mano):** qué versión queda vigente y por qué, citando score, categorías bajo umbral, costo por acierto y latencia de support.

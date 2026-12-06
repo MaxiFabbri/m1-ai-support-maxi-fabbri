@@ -6,6 +6,3 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 /logs/
-security_patterns.txt
-security*.*
-
