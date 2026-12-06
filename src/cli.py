@@ -1,6 +1,7 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from errors import ErrorAplicacion
 from registros.usage import mostrar_usage
@@ -14,6 +15,10 @@ class SupportCLI:
             description="Recibe una consulta de soporte para Nubbix."
         )
         self.parser.add_argument("consulta", help="Consulta de soporte entre comillas.")
+        self.parser.add_argument(
+            "--prompt", type=Path,
+            help="Archivo YAML del prompt de soporte; por defecto PROMPT_FILE de config.toml.",
+        )
         self.parser.add_argument(
             "--solo-moderacion", action="store_true",
             help="Ejecutar los controles e imprimir la moderación sin consultar al asistente.",

@@ -2,7 +2,6 @@ from time import perf_counter
 
 from support_flow import SupportFlow
 
-
 def main() -> None:
     """Coordina los pasos para responder una consulta desde la terminal."""
     started = perf_counter()

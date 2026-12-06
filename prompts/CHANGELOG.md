@@ -7,25 +7,97 @@ versiones de las plantillas de prompts.
 
 | Archivo | Descripción |
 | --- | --- |
-| `support_prompt_v1.yaml` | Plantilla inicial para Nubbix, conservada como referencia. |
-| `support_prompt_v6.yaml` | Versión anterior con respuesta de dos campos, conservada como referencia. |
-| `support_prompt_v7.yaml` | Plantilla activa: cuatro campos, confianza en la categoría y acciones sugeridas para el agente humano. |
-| `instructions_v1.txt` | Instrucciones de la etapa anterior. Se conservan como referencia; la aplicación ahora utiliza el YAML. |
-| `context_v1.txt` | Contexto de la etapa anterior, vacío. Se conserva como referencia; la aplicación ahora utiliza el YAML. |
+| `support_prompt_v1.yaml` | Plantilla activa, versión `v1`: cuatro campos, confianza en la categoría y acciones sugeridas para el agente humano. |
+| `old_prompts/support_prompt_v1.yaml` | Primera plantilla de clasificación, conservada como referencia histórica. |
+| `old_prompts/support_prompt_v2.yaml`, `old_prompts/support_prompt_v3.yaml` | Variantes históricas de clasificación con ejemplos (few-shot). |
+| `old_prompts/support_prompt_v4.yaml` | Variante histórica de clasificación con el parámetro `response_format` declarado; los adaptadores actuales no lo aplican. |
+| `old_prompts/support_prompt_v5.yaml` | Versión histórica con cuatro campos; la confianza se refiere a la respuesta. |
+| `old_prompts/support_prompt_v6.yaml` | Versión histórica con bloques etiquetados y contrato de dos campos: `answer` y `category`. |
 | `CHANGELOG.md` | Descripción de los archivos e historial de cambios de los prompts. |
 | `input_moderation.yaml` | Prompt v1 para el modelo alternativo de moderación de entrada. |
+| `output_moderation.yaml` | Prompt v2 para el juez de seguridad de `answer` y `actions`, incluidos riesgos de privacidad. |
+
+Los nombres `support_prompt_v7.yaml`, `instructions_v1.txt` y `context_v1.txt`
+que aparecen en el historial describen etapas anteriores; no son archivos
+actuales de esta carpeta. La configuración vigente selecciona
+`prompts/support_prompt_v1.yaml`. Las fechas históricas y los nombres originales
+se mantienen para explicar la evolución; no indican el estado de una evaluación actual.
 
 ## Convención de versiones
 
 - Cada YAML versiona el experimento completo: instrucciones, contexto y parámetros.
 - Los archivos usan nombres como `support_prompt_v1.yaml`, `support_prompt_v2.yaml`, etc. El campo `version` debe coincidir con el nombre elegido.
-- `PROMPT_FILE` en `config.toml` selecciona el YAML que usarán ambos proveedores.
+- `PROMPT_FILE` en `config.toml` selecciona el YAML de soporte que usan Gemini, OpenAI y NVIDIA.
 - `PromptBuilder` valida la entrada y completa `{consulta}` y, si existe, `{contexto}`.
 - Las llaves literales del JSON se escriben dobles en la plantilla: `{{"category": "..."}}`.
 - Para conservar una versión que quieras comparar, copiá el archivo a una versión nueva antes de modificarlo.
 - Al registrar una prueba, indicá el YAML, el proveedor, el modelo y los parámetros utilizados.
 
 ## Historial
+
+### Resumen con umbrales y métricas de soporte — 2026-12-05
+
+- **Datos:** se reutilizan los resultados y las 40 métricas de la primera corrida,
+  sin repetir evals ni llamar a APIs. Los prompts permanecen iguales.
+- **Comando:** `evals/summarize_evals.py` genera scores globales y por categoría,
+  vincula las consultas por intervalo de ejecución y conserva sus request IDs.
+- **Aceptación:** al menos 80% global y 85% en cada categoría. La primera corrida
+  cumple ambos criterios: 95% global y 90%, 90%, 100% y 100% por categoría.
+- **Alcance:** solo llamadas de soporte para latencia y costo, incluidos sus
+  reintentos y alternativas. Se excluyen moderación y esperas entre llamadas.
+- **Resultados de soporte:** promedio 1.502 s, P95 2.347 s, 26,274 tokens,
+  costo total estimado USD 0.0159056 y costo por acierto USD 0.00041857.
+- **Fórmula:** costo de soporte de todos los casos / aciertos aprobados. Los
+  rechazos y errores de clasificación también aportan su costo al numerador.
+- **Documentación:** README y resumen JSON actualizados. El resumen original de
+  métricas del flujo completo queda disponible en un archivo separado.
+
+### Primera evaluación real del prompt actual — 2026-12-05
+
+- **Prompt:** `support_prompt_v1.yaml`, versión `v1`, sin modificarlo durante la corrida.
+- **Soporte:** `gemini-3.5-flash-lite` respondió los 40 casos; no se usaron
+  proveedores alternativos para generar soporte.
+- **Dataset:** 40 casos, 10 por categoría, incluidos 10 difíciles. Se ejecutó
+  el flujo completo con controles de entrada y salida.
+- **Resultados:** 38/40 categorías correctas (95% global); billing 90%,
+  technical 90%, account 100% y other 100%. Hubo 39 respuestas aprobadas:
+  la exactitud sobre esas respuestas es 38/39 (97.44%).
+- **Casos a revisar:** EVAL-002 se detuvo por `Flag` de privacidad en salida;
+  EVAL-033 obtuvo `account` en lugar de `technical`.
+- **Métricas:** 40 registros, latencia promedio de aplicación 3.860 s,
+  P95 5.052 s y costo estimado total USD 0.0278292. Tokens informados: 48,403;
+  consumo parcial porque Moderations no entrega contadores de tokens.
+- **Evidencia:** archivos `evals/results/eval_v1_20261205T231507_036824Z*`,
+  con resultados, scores calculados después de la corrida, métricas y metadatos.
+- **Pendiente:** automatizar el cálculo de scores en el runner y comparar
+  con otra variante. Esta ejecución establece una primera referencia de calidad.
+
+### Estado actual de prompts y documentación — 2026-12-05
+
+- **Archivo activo:** `support_prompt_v1.yaml`, versión `v1`, con el contrato
+  `answer`, `confidence`, `category` y `actions`. Retoma el trabajo descrito en
+  la entrada histórica de v7 con el nombre y los metadatos vigentes.
+- **Referencias históricas:** las versiones v1 a v6 anteriores están en
+  `old_prompts/`. No equivalen a una comparación medida del contrato actual.
+- **Técnica:** contrato explícito, criterios de categoría, un ejemplo de formato
+  y bloques `<REGLAS>`, `<USUARIO>` y `<CONTEXTO>`. El contexto de la CLI está vacío.
+- **Parámetros:** temperatura 0.2, top-p 0.85 y hasta 400 tokens de salida.
+  `response_format` sigue declarado en el YAML, sin activación en los adaptadores.
+- **Moderación:** `input_moderation.yaml` v1 y `output_moderation.yaml` v2 siguen
+  separados del prompt de soporte. Salida usa un LLM-as-judge de seguridad.
+- **Evaluación disponible:** dataset de 40 casos, 10 por categoría y 10 difíciles;
+  runner que guarda respuestas y errores; resumen de tokens, tiempos y costos.
+- **Pendientes:** preparar otra variante compatible con cuatro campos, calcular
+  scores globales y por categoría, ejecutar la comparación y justificar la elección.
+  No se presentan resultados empíricos de calidad todavía.
+- **Documentación:** README sincronizado con la CLI, el orden de proveedores,
+  los reintentos y las métricas. Para estimar el costo comercial del modelo de
+  NVIDIA, se usa la tarifa de CoreWeave verificada el 2026-12-05: USD 0.15 de
+  entrada, USD 0.02 de entrada en caché y USD 0.47 de salida por millón de tokens.
+  El endpoint de NVIDIA sigue siendo el gratuito; el costo es una estimación
+  de referencia, sin cambiar las llamadas de API ni los registros anteriores.
+- **Cambios del prompt en esta actualización:** ninguno; se corrigen referencias
+  y se documenta el estado real, sin crear una versión experimental nueva.
 
 ### Moderación de salida con modelos alternativos — 2026-12-04
 

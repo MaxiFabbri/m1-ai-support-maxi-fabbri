@@ -1,6 +1,6 @@
 nombre: support_confianza_y_acciones
 version: v1
-tecnica: contrato-explicito-bloques-etiquetados
+tecnica: contrato-explicito-bloques-etiquetados-zero-shot
 fecha: 2026-12-03
 notas: >
   Parte de v6 y define confidence como confianza en la categoría elegida,

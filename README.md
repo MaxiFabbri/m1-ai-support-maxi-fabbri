@@ -5,16 +5,20 @@ Proyecto de Maxi Fabbri para el módulo 1 de AI Engineer de Henry.
 ## Objetivo y estado actual
 
 Construir una herramienta para los agentes de soporte de Nubbix, un servicio
-de gestión para pymes de LATAM. Recibirá una consulta, la clasificará, propondrá
+de gestión para pymes de LATAM. Recibe una consulta, la clasifica, propone
 una respuesta y sugerirá acciones para el agente humano.
 
-La consigna completa está en [Consigna_Modulo_M1.md](Consigna_Modulo_M1.md).
+La entrega requiere una CLI con JSON validado, al menos dos proveedores,
+guardrails de entrada y salida, métricas por consulta y una comparación de
+prompts respaldada por evaluaciones globales y por categoría.
 
 Actualmente funciona la consulta por CLI con Gemini, OpenAI o NVIDIA, usando
 plantillas YAML versionadas. `ResponseHandler` obtiene y valida las respuestas
 con Pydantic. Si el JSON está mal formado o no cumple el contrato, repite la
-consulta al mismo proveedor, hasta `MAX_INTENTOS` llamadas totales (tres por defecto). Si todos fallan, la CLI
-informa los errores acumulados y termina con código 2.
+consulta al mismo proveedor, hasta `MAX_INTENTOS` llamadas totales por proveedor
+(tres por defecto). Si agota sus intentos, prueba el siguiente proveedor
+configurado. Si ninguno entrega una respuesta válida, informa el último error
+tipado y termina con código 2.
 
 El contrato validado tiene estos cuatro campos obligatorios:
 
@@ -29,16 +33,26 @@ El log de consultas guarda `confidence` y `actions` para las respuestas aprobada
 Los puntajes de seguridad se guardan como `scores_moderacion`, con el detalle de
 entrada y salida; `accion` y `acciones_moderacion` conservan las decisiones
 Allow, Flag o Block. Las líneas históricas del log no se reescriben.
-El runner de evals también conserva los dos campos nuevos en sus resultados.
+El runner de evals conserva los cuatro campos de la respuesta y la categoría
+esperada. El dataset tiene 40 casos, 10 por categoría, incluidos 10 difíciles.
+El informe único calcula aciertos, umbrales, costo por acierto y latencia por
+corrida a partir del historial unificado. Los registros se limpiaron para
+comparar desde cero los dos prompts con modelos reales.
 
 ## Instalación
 
-Requiere Python 3.11 o posterior por el lector de TOML incorporado.
-Desde la carpeta del proyecto, con el entorno virtual activo:
+El código usa Python 3.11 o posterior por el lector de TOML incorporado; el entorno
+de desarrollo actual usa Python 3.14. La instalación con las versiones fijadas de
+las dependencias todavía debe verificarse desde un entorno limpio.
+Desde la carpeta del proyecto, para preparar un entorno en PowerShell:
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
+
+Si ya tenés un entorno virtual, activalo y ejecutá solamente la instalación.
 
 Para un proyecto nuevo, copiá `.env.example` a `.env` y completá las claves,
 los modelos y la URL de NVIDIA. Si ya tenés `.env`, conservá el existente.
@@ -71,19 +85,25 @@ OUTPUT_MODERATION_PROVIDERS = ["openai", "nvidia", "gemini"]
 ```
 
 `AppConfig` resuelve la ruta del YAML respecto de `config.toml`. Los parámetros
-de generación se leen del YAML seleccionado.
+de generación se leen del YAML seleccionado. La opción `--prompt` de la CLI
+permite elegir otro YAML de soporte para esa ejecución; si se omite, se usa
+`PROMPT_FILE`. Acepta rutas absolutas o relativas a la raíz del proyecto.
 
 ## Uso
 
 ```powershell
 python src/main.py "No puedo iniciar sesión."
-python src/main.py "Me cobraron dos veces." --provider openai
-python src/main.py "No encuentro mi factura." --provider nvidia
+python src/main.py "Me cobraron dos veces."
+python src/main.py "No encuentro mi factura."
+python src/main.py "No puedo iniciar sesión." --prompt prompts/support_prompt_v2.yaml
 python src/main.py "No encuentro la sección de ayuda." --solo-moderacion
 ```
 
-`--provider` tiene prioridad sobre `LLM_PROVIDER` para esa ejecución. Los nombres
-se normalizan a minúsculas. Una consulta vacía o una configuración inválida
+El orden de soporte se define con `LLM_PROVIDERS` en `config.toml`. Para priorizar
+un proveedor, ubicalo primero en esa lista; la CLI no tiene una opción para
+seleccionarlo por argumento y no utiliza `LLM_PROVIDER`. Los IDs de modelo y las
+credenciales se configuran en `.env` o en las variables de la terminal.
+Una consulta vacía o una configuración inválida
 producen un mensaje de error y código de salida 2. Las consultas vacías se
 identifican como `ConsultaInvalidaError`; agotar las respuestas inválidas se
 identifica como `ContratoInvalidoError`.
@@ -91,6 +111,15 @@ identifica como `ContratoInvalidoError`.
 La CLI muestra el resultado validado como JSON por stdout y los errores por stderr.
 `--solo-moderacion` termina después del control de entrada, sin consultar al
 asistente de soporte. El consumo se registra en el log de métricas.
+
+Ejemplo ilustrativo de una salida aprobada; no representa una ejecución medida:
+
+```json
+{"answer":"Para ayudarte a ingresar, necesitamos conocer el mensaje de error, sin incluir datos personales.","confidence":0.85,"category":"account","actions":["Solicitar el mensaje de error sin datos personales."]}
+```
+
+Las acciones son sugerencias para el agente humano. La aplicación no ejecuta
+cambios sobre la cuenta del cliente.
 
 ## Métricas por consulta
 
@@ -146,14 +175,188 @@ Se conservan en cada registro para entender cómo se obtuvo la estimación.
 
 Las referencias iniciales son [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini)
 y [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
-En un acceso gratuito, cambiá las tarifas correspondientes a cero. NVIDIA
-queda sin tarifa activa hasta completar la del acceso utilizado.
+El proyecto usa tarifas pagas de referencia para comparar costos estimados,
+incluso cuando las consultas se ejecutan con un acceso gratuito. Esos importes
+representan un escenario comercial de referencia y no la facturación real de la cuenta.
+
+### Costo de NVIDIA
+
+Para `nvidia/nemotron-3.5-super-vl-120b-a12b` se usa la tarifa comercial de
+[CoreWeave para Nemotron 3.5 Super VL](https://www.coreweave.com/products/coreweave-forge/serverless-inference),
+verificada el **2026-12-05**:
+
+| Concepto | USD por millón de tokens | USD por token en `LLM_PRICES` |
+| --- | --- | --- |
+| Entrada sin caché | 0.15 | 0.00000015 |
+| Entrada en caché | 0.02 | 0.00000002 |
+| Salida | 0.47 | 0.00000047 |
+
+Esta referencia permite estimar cuánto costaría el consumo en un servicio pago.
+El endpoint configurado sigue siendo `https://integrate.api.nvidia.com/v1`, que
+NVIDIA ofrece como [endpoint gratuito para prototipos](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/build).
+Configurar estos precios no contrata CoreWeave ni cambia las llamadas de API.
+`cost_usd` registra el costo estimado con la tarifa elegida; no representa un
+cargo real de NVIDIA. Los registros anteriores conservan sus tarifas y costos.
 
 El endpoint [Moderations de OpenAI es gratuito](https://help.openai.com/en/articles/4936833-is-the-moderation-endpoint-free-to-use)
 y no informa consumo de tokens: su llamada tiene costo `0` y tokens `null`.
 No se inventan tokens a partir del texto. Si una consulta se rechaza localmente
 sin llamar a ninguna API, sus tokens y costo son `0`. Si ningún intento informa
 un contador, ese contador se guarda como `null`.
+
+### Informe único de calidad, costos y latencia
+
+Desde la raíz del proyecto, con el entorno virtual activo:
+
+```powershell
+python evals/summarize_evals.py
+```
+
+Este único comando lee `evals/results/all_results.jsonl` y genera
+`evals/results/all_results_report.html`, un informe autónomo que se abre en el
+navegador y contiene todas las corridas. No llama a ninguna API.
+
+La tabla principal muestra prompt y versión, orden de modelos, aciertos,
+accuracy, errores, costo total, costo por acierto, latencia media y P95.
+Cada corrida incluye además su ID, fecha, dataset, estado de ejecución,
+tokens informados, cantidad de llamadas, datos faltantes y resultados por categoría.
+El desglose de soporte y moderación queda dentro del mismo informe.
+
+El costo principal incluye **todo el flujo**, también moderación, reintentos y
+casos fallidos. El costo por acierto divide ese total por las clasificaciones
+correctas. La latencia principal mide el caso completo en el runner, incluido
+arranque de Python y esperas. P95 usa rango más cercano. El costo y la latencia
+exclusivos de soporte aparecen como detalle, claramente identificados.
+
+Si falta un costo, el total y el costo por acierto se muestran como `N/D`; el
+subtotal conocido se conserva. También se indica si el consumo de tokens está
+incompleto o faltan métricas. Los umbrales de calidad se calculan sobre todos
+los casos ejecutados, incluidos errores. Las corridas incompletas se identifican
+y los datasets diferentes se señalan antes de comparar.
+
+## Dataset y ejecución de evaluaciones
+
+`evals/dataset.jsonl` contiene 40 consultas etiquetadas: 10 de `billing`, 10 de
+`technical`, 10 de `account` y 10 de `other`. Cada línea incluye `id`, `texto`,
+`categoria_esperada`, `dificultad` y `nota`. Los últimos 10 casos son difíciles:
+combinan temas, negaciones y errores de escritura, con una justificación del
+pedido principal que determina la categoría.
+
+```powershell
+python evals/runner.py
+python evals/runner.py --run-name prompt_v1 --timeout 300
+python evals/runner.py --prompt prompts/support_prompt_v2.yaml
+```
+
+Cada caso ejecuta la CLI completa y consume las APIs configuradas. El runner
+valida el dataset y agrega **un registro completo por caso** al único archivo
+`evals/results/all_results.jsonl`, conservando las corridas anteriores.
+`--output` permite elegir otro historial acumulado. El límite por caso es de
+300 segundos por defecto y puede modificarse con `--timeout`.
+
+Para evaluar **ambos prompts con un solo comando**, repetí `--prompt`:
+
+```powershell
+python evals/runner.py --prompt prompts/support_prompt_v1.yaml --prompt prompts/support_prompt_v2.yaml
+python evals/summarize_evals.py
+```
+
+El runner ejecuta el dataset completo primero con un prompt y después con el
+otro: son dos corridas, cada una con su `run_id`, en el mismo historial e informe.
+Con el dataset actual son 40 casos por prompt, 80 consultas en total. Se validan
+los archivos antes de comenzar. El runner pasa cada ruta a `main.py --prompt`
+y registra el nombre y la versión del YAML realmente elegido.
+`--run-name` sirve como prefijo de las etiquetas cuando se evalúan varios prompts.
+El orden de modelos sigue siendo `LLM_PROVIDERS` de `config.toml`; la selección
+del prompt por CLI no modifica ese archivo. Sin `--prompt` se evalúa una sola
+corrida usando `PROMPT_FILE`.
+
+Cada línea contiene categoría esperada y obtenida, respuesta, confianza,
+acciones, errores, duración del proceso y las **métricas originales en `metrics`**:
+tokens, costos, tiempos y todas las llamadas de moderación y soporte.
+`run_id` identifica la corrida y `id` el caso; `(run_id, id)` identifica un resultado.
+`request_id` vincula directamente el resultado con su métrica.
+
+El bloque `run` incluye el **nombre y versión del prompt**, el **orden de
+`LLM_PROVIDERS` de `config.toml`**, los IDs de modelos de entorno/`.env`, el
+dataset y la fecha de inicio. `run.run_name` es la etiqueta de `--run-name`.
+Se captura al iniciar y se incluye en cada caso para que el registro sea autónomo.
+No guarda copias del prompt, de la configuración ni de credenciales.
+
+Las ejecuciones nuevas ya no crean archivos separados de resultados, métricas
+y metadatos por corrida. Ejecutá una corrida a la vez, sin consultas concurrentes,
+y mantené el prompt y la configuración durante su ejecución. Si falta la métrica
+o su vínculo es ambiguo, se conserva el caso con `metrics: null` y `metrics_error`.
+Los resúmenes muestran los faltantes y mantienen costo/consumo desconocidos.
+
+La duración del runner incluye el arranque del proceso de Python. La latencia de
+`data/metrics.jsonl` comienza al entrar a `main()` y mide otro intervalo. Si el
+runner termina un proceso por timeout, ese proceso puede no alcanzar a guardar
+su registro de métricas; el runner sí conserva el caso como error.
+
+El runner devuelve código 0 si todos los casos producen una respuesta con el
+contrato esperado, 1 si algún caso falla y 2 si no puede preparar o completar la
+corrida. Un caso marcado `OK` significa que obtuvo una respuesta estructurada;
+todavía no comprueba si la categoría es correcta.
+
+### Generar o filtrar el informe sin consumir APIs
+
+```powershell
+python evals/summarize_evals.py
+python evals/summarize_evals.py --list-runs
+python evals/summarize_evals.py --run-id ID_DE_CORRIDA
+```
+
+Por defecto, lee `all_results.jsonl` y resume cada corrida por separado. No necesita
+localizar archivos auxiliares: los resultados, métricas y metadatos están en cada
+registro. `--list-runs` lista los IDs y nombres sin crear un resumen; `--run-id`
+filtra una corrida. Guarda `all_results_report.html`; `--output` permite otra ruta.
+Para exportar los mismos indicadores como datos, usá una extensión `.json`:
+
+```powershell
+python evals/summarize_evals.py --output evals/results/informe.json
+```
+
+`--results` permite elegir otro historial con el mismo formato unificado.
+El informe utiliza las métricas embebidas y verifica su `request_id`.
+
+La exportación JSON incluye `summary` por corrida, que reúne identidad,
+aciertos, errores, costo del flujo por acierto y latencia completa. Conserva
+también resultados y desgloses detallados para futuras consultas.
+Los metadatos se leen de la corrida, nunca de la configuración actual.
+`metrics.py` aporta únicamente las funciones internas de cálculo.
+El único comando para generar el informe es `summarize_evals.py`.
+
+Para evaluar otra variante por separado, elegí su YAML por argumento. Todas
+las corridas se guardan y se resumen desde el mismo historial:
+
+```powershell
+python evals/runner.py --prompt prompts/support_prompt_v2.yaml --run-name prompt_v2
+python evals/summarize_evals.py
+```
+
+Los umbrales de aceptación son **80% global** y **85% por categoría**, inclusivos.
+Se pueden ajustar con `--global-threshold 0.80 --category-threshold 0.85`.
+Para aprobar deben cumplirse el global y las cuatro categorías. Los errores y
+rechazos cuentan como casos no acertados; una categoría sin casos no aprueba.
+El comando devuelve 0 si cumple todos los umbrales, 1 si no los cumple y 2 si
+no puede generar el resumen. Estos umbrales son de evaluación de clasificación,
+independientes de los umbrales de seguridad de `moderation_thresholds.json`.
+
+El detalle de soporte conserva las métricas de `stage: support`:
+su latencia suma los intentos y proveedores de soporte sin moderación ni esperas.
+Su costo por acierto divide el costo de soporte de todos los casos por los
+aciertos, también dentro de cada categoría. Los indicadores principales del
+informe usan el flujo completo. Si no hay aciertos o falta algún costo, el
+costo por acierto es `N/D` (`null` al exportar JSON).
+
+### Estado de resultados
+
+Se limpiaron los registros anteriores para iniciar una comparación nueva de los
+dos prompts. Las próximas corridas generarán `evals/results/all_results.jsonl`
+y el informe `evals/results/all_results_report.html`.
+Los scores evalúan la categoría elegida; la revisión de `answer` y `actions`
+requiere evaluar el contenido de las respuestas.
 
 ## Organización y responsabilidades
 
@@ -203,14 +406,14 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | `src/llm/prompt_builder.py` | Preparar el prompt desde el YAML y la consulta. |
 | `src/guardrails/sanitizer.py` | Devolver si la entrada pasa el control de patrones peligrosos. |
 | `security_patterns.txt` | Definir los patrones peligrosos, uno por línea. |
-| `src/guardrails/moderation.py` | Consultar Moderations, mostrar resultados y bloquear consultas marcadas. |
+| `src/guardrails/moderation.py` | Coordinar el control de entrada y aplicar la política de scores a entrada y salida. |
 | `src/guardrails/moderation_response.py` | Validar con Pydantic el contrato de scores del moderador. |
 | `src/llm/response_validator.py` | Centralizar la validación y los reintentos con feedback para modelos de conversación. |
 | `src/guardrails/moderation_policy.py` | Leer los umbrales y decidir Allow, Flag o Block según los scores. |
 | `moderation_thresholds.json` | Editar los límites permitir y bloquear de cada categoría principal y default. |
 | `src/llm/router.py` | Seleccionar el proveedor y delegar una llamada. |
 | `src/llm/response_handler.py` | Conectar el router de soporte con la política de ResponseValidator. |
-| `src/errors.py` | Definir `ConsultaInvalidaError` y `ContratoInvalidoError`, como en el ejemplo de clase. |
+| `src/errors.py` | Definir los errores tipados de validación, configuración, proveedores y seguridad. |
 | `src/llm/support_response.py` | Definir los cuatro campos y sus reglas de validación con Pydantic. |
 | `src/llm/providers/base.py` | Definir `ask` y compartir la lectura de variables de entorno. |
 | `src/llm/providers/gemini_provider.py` | Consultar Gemini. |
@@ -218,6 +421,10 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | `src/llm/providers/nvidia_provider.py` | Consultar NVIDIA. |
 | `src/registros/usage.py` | Normalizar los nombres de consumo de los distintos SDK. |
 | `src/registros/metrics_log.py` | Acumular tokens, costos y llamadas, y agregar una línea de métricas por consulta. |
+| `evals/runner.py` | Ejecutar el dataset por la CLI y guardar los resultados de cada caso. |
+| `evals/metrics.py` | Funciones internas de tiempos, tokens y costos del informe unificado. |
+| `evals/summarize_evals.py` | Generar el informe único de identidad, aciertos, costos y latencia por corrida. |
+| `evals/eval_report.py` | Presentar todas las corridas en un HTML autónomo. |
 
 `PromptBuilder(prompt, prompt_path)` mantiene la forma que veníamos usando.
 Sus métodos separan lectura del YAML, validación de la consulta, validación de
@@ -260,16 +467,17 @@ Los puntajes van de 0 a 1 e indican confianza por categoría, según la
 [guía de moderación de OpenAI](https://developers.openai.com/api/docs/guides/moderation).
 Las decisiones se toman exclusivamente con esos scores y los umbrales de
 `moderation_thresholds.json`; no se utilizan `flagged` ni los booleanos de la API.
-La tabla tiene seis categorías principales (`sexual`, `harassment`, `hate`,
-`illicit`, `self-harm`, `violence`) y una fila `default` para cualquier categoría
+La tabla tiene las seis categorías de entrada (`sexual`, `harassment`, `hate`,
+`illicit`, `self-harm`, `violence`), `privacy` para salida y una fila `default` para cualquier categoría
 sin configuración propia. Son valores iniciales para la práctica, no umbrales
 oficiales de OpenAI. Los valores actuales se consultan y editan en ese JSON.
 No hay un umbral separado para Flag.
 
 Cada familia usa el máximo de sus scores: por ejemplo, `harassment` y
 `harassment/threatening` se evalúan juntos con la fila `harassment`.
-Se conservan los scores originales en la salida y se muestra ese máximo en
-`details`, junto con la acción de cada familia.
+La política conserva los scores originales en su resultado interno y calcula
+ese máximo en `details`, junto con la acción de cada familia. Los scores y las
+decisiones quedan en el log; la CLI no imprime ese resultado interno.
 La regla elegida es:
 
 - `score < permitir`: **Allow**, continúa.
@@ -290,7 +498,7 @@ el error tipado; los scores se conservan en el log.
 Esta llamada solo modera la consulta del usuario; no evalúa las reglas del YAML
 ni las respuestas generadas por el asistente.
 
-La plantilla activa `support_prompt_v7.yaml` contiene todo el texto del prompt,
+La plantilla activa `prompts/support_prompt_v1.yaml` contiene todo el texto del prompt,
 incluidas las etiquetas `<REGLAS>`, `<USUARIO>` y `<CONTEXTO>`, sus cierres y las
 instrucciones de seguridad. El builder solo valida la entrada y completa
 `{consulta}` y `{contexto}`. Para editar las reglas o los bloques, editá ese YAML.
@@ -336,8 +544,9 @@ falta una clase o un archivo adicional para cada paso de la ejecución.
 
 ## Plantillas YAML versionadas
 
-Cada YAML contiene metadatos (`nombre`, `version`, `tecnica`, `fecha`, `notas`),
-el mapa `parameters` y el texto `plantilla`.
+El prompt de soporte contiene metadatos (`nombre`, `version`, `tecnica`, `fecha`,
+`notas`), el mapa `parameters` y el texto `plantilla`. Los prompts de moderación
+tienen sus propios metadatos y además separan las instrucciones en `reglas`.
 
 `PromptBuilder` utiliza `yaml.safe_load` y comprueba los parámetros:
 
@@ -351,8 +560,10 @@ opcional para conservar las plantillas anteriores. Las llaves literales de JSON 
 `{{"category": "..."}}`. La consulta se inserta como dato y sus propias llaves
 no se vuelven a interpretar como plantilla.
 
-El prompt completo se envía como un mensaje con `role="user"`, como en los ejemplos
-del curso. En Gemini se representa mediante `types.Content`.
+El prompt de soporte actual se envía como un mensaje con `role="user"`. Si un YAML
+incluye `reglas`, `PromptBuilder` agrega antes un mensaje con `role="system"`, como
+ocurre en moderación. Gemini traduce esas reglas a `system_instruction` y los
+otros mensajes a `types.Content`.
 La temperatura y top-p modifican el muestreo; no garantizan exactitud ni respuestas
 idénticas.
 
@@ -360,6 +571,27 @@ Para comparar versiones, copiá el YAML, actualizá sus metadatos y cambiá
 `PROMPT_FILE`. Las diferencias se registran en `prompts/CHANGELOG.md`.
 Por ahora los adaptadores utilizan los tres parámetros de generación anteriores;
 agregar `response_format` en un YAML todavía no activa el modo JSON.
+
+### Técnica de context engineering
+
+El soporte utiliza un contrato explícito y bloques etiquetados: `<REGLAS>`,
+`<USUARIO>` y `<CONTEXTO>`. El YAML define categorías, restricciones de seguridad,
+la interpretación de `confidence` y un ejemplo del JSON esperado. El builder
+valida y escapa la consulta antes de insertarla. La hipótesis es que estos
+límites y criterios reducen respuestas fuera de contrato y confusiones entre
+categorías que comparten vocabulario, como pagos y fallas de integraciones.
+
+Los valores actuales son temperatura 0.2, top-p 0.85 y hasta 400 tokens de salida.
+Se busca poca variación y espacio para los cuatro campos; esa elección aún no
+está respaldada por una comparación de calidad. El contexto de la CLI está vacío:
+no hay recuperación de documentos ni una base de conocimiento conectada.
+
+El archivo activo es `prompts/support_prompt_v1.yaml`, versión `v1`. Las seis
+versiones de `prompts/old_prompts/` conservan el desarrollo anterior, con contratos
+que fueron cambiando. La versión histórica v5 pide cuatro campos, pero interpreta
+la confianza sobre la respuesta; la v6 pide solo `answer` y `category`. Para una
+comparación del contrato actual, falta preparar una segunda variante compatible,
+mantener el mismo dataset y registrar cuál mejora los resultados.
 
 ## Validación de respuesta con Pydantic
 
@@ -373,8 +605,8 @@ support = ResponseValidator.validate(answer, SupportResponse)
 
 Si recibe texto, usa `schema.model_validate_json`; si recibe un diccionario,
 usa `schema.model_validate`. Devuelve una instancia del contrato recibido y
-propaga `ValidationError` sin modificarlo. El middleware usa este método para
-validar una sola vez la respuesta de Moderations.
+propaga `ValidationError` sin modificarlo. La moderación usa este método en cada
+intento; `CallHandler` gestiona sus reintentos y errores técnicos.
 
 Para obtener una respuesta con reintentos, se crea
 `ResponseValidator(max_intentos=config.max_intentos)` y se usa
@@ -417,7 +649,7 @@ Si se agota el límite, se informa el error sin presentar un resultado válido.
 `model_dump_json` convierte el objeto validado en texto JSON para mostrarlo.
 Estos métodos están documentados en la [guía de modelos de Pydantic](https://docs.pydantic.dev/latest/concepts/models/).
 
-La plantilla activa `support_prompt_v7.yaml` pide los cuatro campos. Su límite
+La plantilla activa `support_prompt_v1.yaml` pide los cuatro campos. Su límite
 es de 400 tokens, en lugar de los 50 de v4, para permitir una respuesta completa.
 Las versiones anteriores se conservan para comparación y seguirán siendo rechazadas
 si el modelo devuelve únicamente `category`.
@@ -498,7 +730,9 @@ como máximo 3 llamadas al principal y 3 al alternativo.
 Las esperas reutilizan `retry.jitter`, respetando `Retry-After` cuando está
 disponible. Se vuelve a enviar la misma consulta, sin agregar errores de Pydantic
 al contenido que se modera. Los reintentos internos de los SDK siguen desactivados.
-La suma del consumo de todos los intentos todavía está pendiente.
+El consumo disponible de todos los intentos se acumula en `MetricsLog`, incluidos
+los fallos y los cambios de proveedor. Si un intento no informa tokens, los
+totales disponibles quedan marcados como parciales mediante `usage_complete`.
 
 La alternativa usa `prompts/input_moderation.yaml`, que solicita las seis
 categorías del contrato de entrada y mantiene la consulta como dato no confiable.
@@ -540,6 +774,16 @@ el texto. Las decisiones Allow/Flag/Block se conservan por separado en
 
 Las pruebas usan respuestas simuladas. La calidad del prompt alternativo y sus
 scores con los umbrales actuales todavía deben evaluarse con modelos reales.
+
+### LLM-as-judge de seguridad en runtime
+
+`OutputModerator` usa un modelo evaluador para revisar la seguridad de `answer`
+y `actions` antes de mostrar la respuesta. Exige un modelo distinto del que
+respondió y valida sus siete scores con Pydantic; la política de umbrales toma
+la decisión final. El log conserva el modelo evaluador y la decisión. Este
+componente implementa un LLM-as-judge de seguridad durante cada consulta y es
+el extra credit propuesto para la entrega. Falta documentar ejemplos medidos de
+su comportamiento; no puntúa exactitud de clasificación ni corrección factual.
 
 ## Errores tipados
 
@@ -591,7 +835,7 @@ python -m unittest discover -s tests -v
 ```
 
 Las pruebas simulan los SDK y no necesitan claves ni consumen créditos.
-Verifican el flujo de los tres proveedores, parámetros y roles, selección por CLI,
+Verifican el flujo de los tres proveedores, parámetros y roles, orden configurado,
 separación de stdout y stderr, prioridad de variables de entorno, plantillas,
 configuraciones inválidas, contrato Pydantic y ausencia de reintentos en el router.
 También comprueban el límite de intentos, la detención ante una respuesta válida,
@@ -607,27 +851,57 @@ permitir editar los umbrales del proyecto. Además comprueban que el validador
 compartido acepte ambos contratos en formato diccionario o JSON y conserve los
 errores que necesita cada etapa. Se comprueban también el límite configurable,
 el feedback acumulado y que la respuesta inválida de Moderations no se reintente.
-El 2026-11-27 pasaron 77 pruebas.
+El recuento histórico de pruebas no representa el estado actual de toda la suite.
+Hay pruebas de prompts que todavía referencian `support_prompt_v7.yaml`; su
+actualización al nombre actual sigue pendiente.
 En la etapa inicial también se probó el endpoint real con
 `No encuentro la seccion de ayuda.`: devolvió `flagged: false`, todas las
 categorías en `false` y sus puntajes, sin llamar al asistente de soporte.
 No reemplazan una comprobación real de
-conectividad con cada API. Esta suite comprueba el código; el runner de evaluación
-del modelo y su dataset siguen pendientes.
+conectividad con cada API. Esta suite comprueba el código. El dataset y el runner
+ya están implementados y hay una primera corrida real. El resumen de scores se
+genera por comando; sigue pendiente la comparación entre dos variantes del prompt.
+
+Para comprobar únicamente el resumen de métricas, con dos pruebas puntuales:
+
+```powershell
+python -m unittest discover -s tests -p test_metrics_summary.py -v
+```
 
 ## Próximas etapas
 
-1. Conectar las opciones de salida JSON específicas de cada proveedor.
-2. Ampliar progresivamente la política de intentos y el manejo de límites temporales.
-3. Ya implementado: registrar tokens, latencia y costo estimado en `data/metrics.jsonl`.
-4. Ampliar el control básico de entrada y agregar controles de salida.
-5. Construir al menos 30 casos etiquetados y un runner de evals por comando.
-6. Comparar prompts y modelos con resultados globales y por categoría.
-7. Completar la documentación con resultados reales y el uso de IA como apoyo.
+1. Integrar al runner la generación del resumen de scores y métricas de soporte.
+2. Crear una segunda variante del prompt con el mismo contrato de cuatro campos.
+3. Ejecutar ambas variantes sobre los mismos 40 casos y publicar la comparación.
+4. Conservar evidencia de una consulta aprobada y su registro de métricas.
+5. Completar los ejemplos medidos del LLM-as-judge y actualizar las pruebas de prompts.
+6. Verificar instalación y ejecución desde un clon limpio antes de publicar la entrega.
+
+Como mejora adicional, queda conectar las opciones de salida JSON específicas
+de cada proveedor; la validación Pydantic y sus reintentos ya funcionan.
 
 La suite de 10 ataques adversariales figura como bonus. La rúbrica también
 menciona al menos un extra credit entre FastAPI, caché, LLM-as-judge o comparativa
-de modelos.
+de modelos; este proyecto propone el LLM-as-judge de seguridad ya implementado.
+
+## Uso de IA durante el desarrollo
+
+Se utilizó asistencia de IA para proponer cambios de código, organizar las
+responsabilidades, preparar consultas de evaluación y actualizar documentación.
+Algunos pedidos realizados durante el trabajo fueron:
+
+- Agregar sanitización y moderación al flujo de consultas.
+- Registrar tokens, latencia y costo por consulta y por intento.
+- Crear un script para resumir las métricas sin ejecutar nuevas llamadas a APIs.
+- Ampliar el dataset con 10 consultas difíciles y evitar ejemplos duplicados.
+- Comparar el estado del proyecto con la consigna y corregir la documentación.
+
+Esos pedidos se reflejan en `guardrails/`, `registros/`, el resumen de métricas y
+los casos etiquetados. Las etiquetas y notas del dataset son propuestas elaboradas
+con esa asistencia, no anotaciones independientes de un equipo de soporte.
+La revisión del estudiante y los resultados de evals son necesarios para
+justificar la versión final. No se atribuyen resultados de calidad a código
+simulado ni a corridas que no se hayan realizado.
 
 ## Forma de trabajo
 
@@ -643,4 +917,5 @@ Después leer un método de `support_flow.py` por vez y seguir los componentes
 que utiliza: `cli.py`, `config.py`, `prompt_builder.py`,
 `router.py`, `providers/base.py`, un proveedor, `support_response.py`,
 `response_handler.py` y `usage.py`.
-El backoff se retomará en una etapa posterior.
+El backoff y el manejo de errores compartido están implementados en
+`llm/retry.py` y `llm/call_handler.py`.

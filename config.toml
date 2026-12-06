@@ -7,13 +7,15 @@ LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
 # Tarifas estándar de referencia verificadas el 2026-12-04:
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini
 # https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite
-# En un acceso gratuito, cambiá sus tarifas a 0.0.
+# Se usan tarifas pagas de referencia para estimar costos, incluso con acceso gratuito.
 LLM_PRICES = [
     { provider = "openai", model = "gpt-4.1-mini", prompt_usd_per_token = 0.0000004, completion_usd_per_token = 0.0000016, cached_prompt_usd_per_token = 0.0000001 },
     { provider = "gemini", model = "gemini-3.5-flash-lite", prompt_usd_per_token = 0.0000003, completion_usd_per_token = 0.0000025, cached_prompt_usd_per_token = 0.00000003 },
     { provider = "openai", model = "omni-moderation-latest", prompt_usd_per_token = 0.0, completion_usd_per_token = 0.0 },
-    # Agregá NVIDIA con la tarifa de tu acceso. Si falta, su costo será null.
-    # { provider = "nvidia", model = "nvidia/nemotron-3.5-super-vl-120b-a12b", prompt_usd_per_token = 0.0, completion_usd_per_token = 0.0 },
+    # Referencia comercial de CoreWeave; no modifica el endpoint de NVIDIA.
+    # USD por millón: entrada 0.15, salida 0.47 y entrada en caché 0.02.
+    # Verificado el 2026-12-05: https://www.coreweave.com/products/coreweave-forge/serverless-inference
+    { provider = "nvidia", model = "nvidia/nemotron-3.5-super-vl-120b-a12b", prompt_usd_per_token = 0.00000015, completion_usd_per_token = 0.00000047, cached_prompt_usd_per_token = 0.00000002 },
 ]
 
 # Plantilla activa. Su YAML contiene el prompt y los parámetros de generación.

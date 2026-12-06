@@ -9,12 +9,14 @@ from llm.retry import validate_retry_delays
 class AppConfig:
     """Carga las opciones generales de config.toml."""
 
-    def __init__(self, config_path: Path):
+    def __init__(self, config_path: Path, prompt_path: Path | None = None):
         settings = self._leer_configuracion(config_path)
         self.model_order = ModelOrder(settings.get("LLM_PROVIDERS"))
         self.llm_prices = self._leer_precios(settings)
-        prompt_file = self._leer_texto(settings, "PROMPT_FILE")
+        prompt_file = prompt_path if prompt_path is not None else self._leer_texto(settings, "PROMPT_FILE")
         self.prompt_path = (config_path.resolve().parent / prompt_file).resolve()
+        if prompt_path is not None and not self.prompt_path.is_file():
+            raise ValueError(f"No se encontró el archivo del prompt: {self.prompt_path}")
         log_file = self._leer_texto(settings, "LOG_FILE", "logs/queries.jsonl")
         self.log_path = (config_path.resolve().parent / log_file).resolve()
         self.input_moderation_provider = self._leer_texto(settings, "INPUT_MODERATION_FALLBACK_PROVIDER", "gemini").lower()

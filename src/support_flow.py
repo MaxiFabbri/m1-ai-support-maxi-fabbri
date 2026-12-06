@@ -36,7 +36,7 @@ class SupportFlow:
             only_moderation=self.solo_moderacion,
         )
         self.query_log.set_stage("configuracion")
-        self.config = AppConfig(self.project_dir / "config.toml")
+        self.config = AppConfig(self.project_dir / "config.toml", prompt_path=args.prompt)
         self.metrics.prices = self.config.llm_prices
         self.query_log.path = self.config.log_path
         load_dotenv(self.project_dir / ".env")
