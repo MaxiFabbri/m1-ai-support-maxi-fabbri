@@ -222,11 +222,13 @@ El informe contiene:
    orden de proveedores, modelos de soporte observados y temperatura registrada.
 2. Score exact match por categoría y total, con una fila por corrida y marcas
    para los resultados bajo umbral.
-3. Umbral, aciertos, costo por acierto, proyección mensual, tokens de salida de
-   soporte por caso y latencia de `support` por caso.
-4. LLM-as-judge de seguridad: modelo evaluador y llamadas registradas. No se
-   inventa acuerdo con humanos ni evaluación de razonamiento.
-5. Trazabilidad: IDs, fechas, errores y calidad de los datos disponibles.
+3. Umbral, aciertos, tokens totales de soporte por corrida, costo de soporte,
+   costo de soporte por acierto, proyección mensual y latencia de `support` por caso.
+4. Trazabilidad: IDs, fechas, errores y calidad de los datos disponibles.
+5. Rúbrica del proyecto: las seis categorías de la consigna, evidencias para
+   revisar y niveles Excelente / Satisfactorio / Insuficiente para completar.
+   El puntaje final queda pendiente de corrección: 70/100 aprueba y 81–100
+   supera lo esperado.
 6. Conclusión: mejores scores y costos comparables, con la decisión final para
    completar manualmente.
 
@@ -242,10 +244,17 @@ fallidos. Para proyectar solo el 60% repetitivo mencionado en la consigna:
 python evals/summarize_evals.py --monthly-queries 7200
 ```
 
-El costo principal incluye **todo el flujo**, también moderación, reintentos y
-casos fallidos. El costo por acierto divide ese total por las clasificaciones
-correctas. La latencia y su P95 corresponden exclusivamente a soporte. P95 usa
-rango más cercano. Los costos exclusivos de soporte aparecen como detalle.
+El costo principal corresponde a **soporte**, incluidos reintentos y casos
+fallidos. El costo por acierto divide ese costo por las clasificaciones correctas.
+La tabla muestra los tokens totales de soporte de la corrida: entrada +
+razonamiento/proceso + salida, según los contadores del proveedor. En Gemini,
+los tokens de razonamiento se agregan a la salida; en el formato de OpenAI ya
+están incluidos en completion y no se suman dos veces.
+El costo se calcula por llamada, aplicando las tarifas registradas de entrada,
+entrada en caché y salida (incluido razonamiento); el total de tokens no se
+multiplica por una única tarifa. La latencia y su P95 también corresponden a
+soporte. P95 usa rango más cercano. El detalle del flujo completo, incluida la
+moderación, se conserva en los registros y en la exportación JSON.
 
 Si falta un costo, el total y el costo por acierto se muestran como `N/D`; el
 subtotal conocido se conserva. También se indica si el consumo de tokens está
@@ -353,7 +362,7 @@ python evals/summarize_evals.py --output evals/results/informe.json
 El informe utiliza las métricas embebidas y verifica su `request_id`.
 
 La exportación JSON incluye `summary` por corrida, que reúne identidad,
-aciertos, errores, costo del flujo por acierto y latencia de soporte. Conserva
+aciertos, errores, tokens totales, costo de soporte por acierto y latencia de soporte. Conserva
 también resultados y desgloses detallados para futuras consultas.
 Los metadatos se leen de la corrida, nunca de la configuración actual.
 `eval_data.py` reúne el formato del historial, la correlación y los cálculos de métricas.
@@ -369,17 +378,24 @@ python evals/runner.py --prompt prompts/support_prompt_v2.yaml
 
 Los umbrales de aceptación son **80% global** y **85% por categoría**, inclusivos.
 Se pueden ajustar con `--global-threshold 0.80 --category-threshold 0.85`.
-Para aprobar deben cumplirse el global y las cuatro categorías. Los errores y
+Para cumplir estos umbrales técnicos deben alcanzarse el global y las cuatro categorías. Los errores y
 rechazos cuentan como casos no acertados; una categoría sin casos no aprueba.
 El comando devuelve 0 si cumple todos los umbrales, 1 si no los cumple y 2 si
 no puede generar el resumen. Estos umbrales son de evaluación de clasificación,
 independientes de los umbrales de seguridad de `moderation_thresholds.json`.
 
+La nota global de la rúbrica de la consigna es una evaluación del proyecto
+completo: requiere al menos 70/100 y supera lo esperado entre 81 y 100. Ese
+puntaje no se calcula a partir del porcentaje de aciertos. La consigna no
+detalla ponderaciones ni puntos por nivel; el informe incluye las seis categorías
+con evidencia y campos para completar los niveles y el puntaje final durante
+la corrección.
+
 El detalle de soporte conserva las métricas de `stage: support`:
 su latencia suma los intentos y proveedores de soporte sin moderación ni esperas.
 Su costo por acierto divide el costo de soporte de todos los casos por los
-aciertos, también dentro de cada categoría. El costo principal del informe
-incluye el flujo completo y la latencia se limita a soporte. Si no hay aciertos o falta algún costo, el
+aciertos, también dentro de cada categoría. Los indicadores principales del informe
+se limitan a soporte. Si no hay aciertos o falta algún costo, el
 costo por acierto es `N/D` (`null` al exportar JSON).
 
 ### Estado de resultados

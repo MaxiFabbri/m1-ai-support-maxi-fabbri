@@ -181,22 +181,22 @@ def resumen_corrida(report: dict) -> dict:
     """Reúne la identidad de la corrida y los indicadores de calidad y operación."""
     metadata = report.get("metadata", {})
     overall = report["overall"]
-    flow = overall["full_flow"]
-    cost = flow["cost_usd"]
+    support = overall["support"]
+    cost = support["cost_usd"]
     correct = overall["correct"]
-    latency = overall["support"]["latency_s"]
+    latency = support["latency_s"]
     return {
         **metadata,
         "cases": overall["cases"], "correct": correct, "accuracy": overall["accuracy"],
         "errors": overall["errors"], "misclassifications": len(report["misclassifications"]),
-        "cost_usd": cost, "known_cost_usd": flow["known_cost_usd"],
+        "cost_usd": cost, "known_cost_usd": support["known_cost_usd"],
         "cost_per_correct_usd": round(cost / correct, 12) if correct and cost is not None else None,
-        "mean_cost_usd": flow["mean_cost_usd"], "unknown_cost_count": flow["unknown_cost_count"],
-        "latency_s": latency, "total_tokens": flow["total_tokens"], "usage_complete": flow["usage_complete"],
+        "mean_cost_usd": support["mean_cost_usd"], "unknown_cost_count": support["unknown_cost_count"],
+        "latency_s": latency, "total_tokens": support["total_tokens"], "usage_complete": support["usage_complete"],
         "metrics_records": report["metrics_records"], "missing_metrics_count": len(report["missing_metrics"]),
-        "calls_count": sum(item["count"] for item in report["full_flow_metrics"]["by_stage"].values()),
+        "calls_count": support["calls_count"],
         "passed": report["acceptance"]["passed"],
-        "cost_scope": "full_flow", "latency_scope": "support_per_case",
+        "cost_scope": "support", "latency_scope": "support_per_case",
     }
 
 
@@ -218,14 +218,16 @@ def mostrar_comparacion(reports):
         values = []
         for group in groups:
             if group is None:
-                values.append(("Sin casos", "N/D", "N/D", "N/D"))
+                values.append(("Sin casos", "N/D", "N/D", "N/D", "N/D"))
                 continue
             accuracy = group["accuracy"]
             values.append((f"{group['correct']}/{group['cases']}",
                            "N/D" if accuracy is None else f"{accuracy:.2%}",
-                           number(group["full_flow"]["cost_per_correct_usd"], 8),
+                           number(group["support"]["cost_per_correct_usd"], 8),
+                           number(group["support"]["total_tokens"], 0) if group["support"]["usage_complete"] else "N/D",
                            number(group["support"]["latency_s"]["mean"], 3)))
-        for index, label in enumerate(("Aciertos", "% aciertos", "USD por acierto", "Latencia support (s)")):
+        for index, label in enumerate(("Aciertos", "% aciertos", "USD/acierto support",
+                                       "Tokens support (total)", "Latencia support (s)")):
             print(f"  {label}".ljust(28) + "".join(value[index].rjust(width) for value in values))
 
 

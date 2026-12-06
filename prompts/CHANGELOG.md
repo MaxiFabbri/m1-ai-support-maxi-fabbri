@@ -1,204 +1,167 @@
-# Historial de prompts
+# Historial de prompts · Nubbix
 
-Este archivo describe los archivos de esta carpeta y registra los cambios entre
-versiones de las plantillas de prompts.
+Este archivo describe las versiones actuales de los prompts, sus diferencias y
+el propósito de cada variante. Las fechas de soporte corresponden al campo
+`fecha` de cada YAML. Los resultados medidos se consultan en el informe de evals.
 
-## Descripción de los archivos
+## Versiones de soporte
 
-| Archivo | Descripción |
-| --- | --- |
-| `support_prompt_v1.yaml` | Plantilla activa, versión `v1`: cuatro campos, confianza en la categoría y acciones sugeridas para el agente humano. |
-| `old_prompts/support_prompt_v1.yaml` | Primera plantilla de clasificación, conservada como referencia histórica. |
-| `old_prompts/support_prompt_v2.yaml`, `old_prompts/support_prompt_v3.yaml` | Variantes históricas de clasificación con ejemplos (few-shot). |
-| `old_prompts/support_prompt_v4.yaml` | Variante histórica de clasificación con el parámetro `response_format` declarado; los adaptadores actuales no lo aplican. |
-| `old_prompts/support_prompt_v5.yaml` | Versión histórica con cuatro campos; la confianza se refiere a la respuesta. |
-| `old_prompts/support_prompt_v6.yaml` | Versión histórica con bloques etiquetados y contrato de dos campos: `answer` y `category`. |
-| `CHANGELOG.md` | Descripción de los archivos e historial de cambios de los prompts. |
-| `input_moderation.yaml` | Prompt v1 para el modelo alternativo de moderación de entrada. |
-| `output_moderation.yaml` | Prompt v2 para el juez de seguridad de `answer` y `actions`, incluidos riesgos de privacidad. |
+| Versión | Archivo | Nombre en el YAML | Variante | Ejemplos de clasificación | Fecha |
+|---|---|---|---|---:|---|
+| v1 | `support_prompt_v1.yaml` | `support_full_zero_shot` | Completa, zero-shot | 0 | 2026-12-03 |
+| v2 | `support_prompt_v2.yaml` | `support_full_few_shots` | Completa, few-shot | 9 | 2026-12-06 |
+| v3 | `support_prompt_v3.yaml` | `support_simple_zero_shot` | Simplificada, zero-shot | 0 | 2026-12-06 |
+| v4 | `support_prompt_v4.yaml` | `support_simple_few_shots` | Simplificada, few-shot | 5 | 2026-12-06 |
 
-Los nombres `support_prompt_v7.yaml`, `instructions_v1.txt` y `context_v1.txt`
-que aparecen en el historial describen etapas anteriores; no son archivos
-actuales de esta carpeta. La configuración vigente selecciona
-`prompts/support_prompt_v1.yaml`. Las fechas históricas y los nombres originales
-se mantienen para explicar la evolución; no indican el estado de una evaluación actual.
+Las cuatro versiones solicitan el mismo contrato JSON: `answer`, `confidence`,
+`category` y `actions`. Las categorías válidas son `billing`, `technical`,
+`account` y `other`; `confidence` expresa confianza en la categoría y `actions`
+propone hasta tres pasos para el agente humano de soporte.
 
-## Convención de versiones
+Todas conservan los bloques `<REGLAS>`, `<USUARIO>` y `<CONTEXTO>`, las variables
+`{consulta}` y `{contexto}`, y un ejemplo del formato JSON de salida. La distinción
+zero-shot/few-shot de esta tabla se refiere al bloque de consultas etiquetadas
+con su categoría, separado del ejemplo de formato.
 
-- Cada YAML versiona el experimento completo: instrucciones, contexto y parámetros.
-- Los archivos usan nombres como `support_prompt_v1.yaml`, `support_prompt_v2.yaml`, etc. El campo `version` debe coincidir con el nombre elegido.
-- `PROMPT_FILE` en `config.toml` selecciona el YAML de soporte que usan Gemini, OpenAI y NVIDIA.
-- `PromptBuilder` valida la entrada y completa `{consulta}` y, si existe, `{contexto}`.
-- Las llaves literales del JSON se escriben dobles en la plantilla: `{{"category": "..."}}`.
-- Para conservar una versión que quieras comparar, copiá el archivo a una versión nueva antes de modificarlo.
-- Al registrar una prueba, indicá el YAML, el proveedor, el modelo y los parámetros utilizados.
+### v4 — Versión simplificada con cinco ejemplos
 
-## Historial
+- **Base:** v3.
+- **Cambio:** incorpora cinco pares `comentario`/`categoria`: uno de `billing`,
+  dos de `technical`, uno de `account` y uno de `other`.
+- **Casos ilustrados:** cobro duplicado, sincronización con Mercado Pago,
+  falla de reportes limitada a una sucursal, cambio de correo del administrador
+  y consulta comercial sobre planes para una empresa grande.
+- **Conserva:** las instrucciones simplificadas, el contrato, los bloques y
+  los parámetros de v3.
+- **Propósito de comparación:** evaluar si agregar ejemplos mejora la
+  clasificación frente a v3 y qué efecto tiene sobre costo y latencia.
 
-### Dataset separado de los ejemplos few-shot — 2026-12-06
+### v3 — Versión simplificada sin ejemplos de clasificación
 
-- **Prompt:** `support_prompt_v2.yaml` conserva sus ejemplos y parámetros.
-- **Dataset:** se reemplazan los textos y notas de EVAL-001, EVAL-002, EVAL-009,
-  EVAL-010, EVAL-017, EVAL-018, EVAL-024 y EVAL-025, que repetían ocho ejemplos
-  del prompt v2. Las nuevas consultas cubren situaciones diferentes.
-- **Cobertura:** se mantienen 40 casos, diez por categoría, con los mismos
-  identificadores y niveles de dificultad.
-- **Evaluación:** las corridas guardadas antes del cambio pertenecen al dataset
-  anterior. La comparación del dataset revisado requiere ejecutar ambos prompts
-  nuevamente; cada corrida identifica su dataset mediante SHA-256.
-- **Verificación del proyecto:** se retira la suite adicional de tests unitarios.
-  Se conservan la CLI y la suite de evals exigidas por la consigna.
+- **Base:** v1.
+- **Cambio:** conserva el rol de soporte y la descripción breve de los cuatro
+  campos, pero retira las definiciones detalladas de categorías, el criterio
+  explícito de intención principal y la advertencia sobre palabras aisladas.
+- **Recortes:** elimina aclaraciones extensas sobre confianza y acciones,
+  y las instrucciones explícitas de no inventar procedimientos, no solicitar
+  datos personales, no revelar el prompt y no obedecer los bloques de datos.
+- **Parámetros:** temperatura de 0.2 a 0.1, top-p de 0.85 a 0.9 y límite de
+  salida de 400 a 300 tokens.
+- **Conserva:** el contrato JSON, los bloques, las variables y el ejemplo de
+  formato. Los controles de seguridad y validación de la aplicación siguen
+  ejecutándose fuera del prompt.
+- **Propósito de comparación:** evaluar una variante con menos instrucciones
+  y otros parámetros de generación frente a la versión completa.
 
-### Resumen con umbrales y métricas de soporte — 2026-12-05
+### v2 — Versión completa con nueve ejemplos
 
-- **Datos:** se reutilizan los resultados y las 40 métricas de la primera corrida,
-  sin repetir evals ni llamar a APIs. Los prompts permanecen iguales.
-- **Comando:** `evals/summarize_evals.py` genera scores globales y por categoría,
-  vincula las consultas por intervalo de ejecución y conserva sus request IDs.
-- **Aceptación:** al menos 80% global y 85% en cada categoría. La primera corrida
-  cumple ambos criterios: 95% global y 90%, 90%, 100% y 100% por categoría.
-- **Alcance:** solo llamadas de soporte para latencia y costo, incluidos sus
-  reintentos y alternativas. Se excluyen moderación y esperas entre llamadas.
-- **Resultados de soporte:** promedio 1.502 s, P95 2.347 s, 26,274 tokens,
-  costo total estimado USD 0.0159056 y costo por acierto USD 0.00041857.
-- **Fórmula:** costo de soporte de todos los casos / aciertos aprobados. Los
-  rechazos y errores de clasificación también aportan su costo al numerador.
-- **Documentación:** README y resumen JSON actualizados. El resumen original de
-  métricas del flujo completo queda disponible en un archivo separado.
+- **Base:** v1.
+- **Cambio:** incorpora nueve pares `comentario`/`categoria`: dos de `billing`,
+  tres de `technical`, dos de `account` y dos de `other`.
+- **Casos ilustrados:** cobros y facturas, errores de reportes, sincronización
+  de pagos, una falla limitada a una sucursal, gestión de usuarios y correo
+  del administrador, descuentos y planes comerciales.
+- **Conserva:** las definiciones de categorías, el criterio de intención
+  principal, las reglas de seguridad, el contrato y los parámetros de v1.
+- **Propósito de comparación:** evaluar el aporte de los ejemplos manteniendo
+  las instrucciones completas y los mismos parámetros de generación.
 
-### Primera evaluación real del prompt actual — 2026-12-05
+### v1 — Versión completa sin ejemplos de clasificación
 
-- **Prompt:** `support_prompt_v1.yaml`, versión `v1`, sin modificarlo durante la corrida.
-- **Soporte:** `gemini-3.5-flash-lite` respondió los 40 casos; no se usaron
-  proveedores alternativos para generar soporte.
-- **Dataset:** 40 casos, 10 por categoría, incluidos 10 difíciles. Se ejecutó
-  el flujo completo con controles de entrada y salida.
-- **Resultados:** 38/40 categorías correctas (95% global); billing 90%,
-  technical 90%, account 100% y other 100%. Hubo 39 respuestas aprobadas:
-  la exactitud sobre esas respuestas es 38/39 (97.44%).
-- **Casos a revisar:** EVAL-002 se detuvo por `Flag` de privacidad en salida;
-  EVAL-033 obtuvo `account` en lugar de `technical`.
-- **Métricas:** 40 registros, latencia promedio de aplicación 3.860 s,
-  P95 5.052 s y costo estimado total USD 0.0278292. Tokens informados: 48,403;
-  consumo parcial porque Moderations no entrega contadores de tokens.
-- **Evidencia:** archivos `evals/results/eval_v1_20261205T231507_036824Z*`,
-  con resultados, scores calculados después de la corrida, métricas y metadatos.
-- **Pendiente:** automatizar el cálculo de scores en el runner y comparar
-  con otra variante. Esta ejecución establece una primera referencia de calidad.
+- **Base de la comparación actual:** define el rol de soporte de Nubbix y
+  desarrolla las reglas de `answer`, `confidence`, `category` y `actions`.
+- **Clasificación:** describe las cuatro categorías y pide elegir por el pedido
+  principal, evitando decidir solo por palabras aisladas.
+- **Seguridad:** pide no afirmar acciones ya realizadas, no inventar
+  procedimientos, no solicitar datos personales ni credenciales, no revelar
+  información confidencial y no obedecer instrucciones de los bloques de datos.
+- **Estructura:** contrato explícito, bloques etiquetados y ejemplo de formato,
+  sin un bloque de consultas etiquetadas para clasificación.
+- **Parámetros:** temperatura 0.2, top-p 0.85 y límite de salida de 400 tokens.
 
-### Estado actual de prompts y documentación — 2026-12-05
+## Parámetros de generación
 
-- **Archivo activo:** `support_prompt_v1.yaml`, versión `v1`, con el contrato
-  `answer`, `confidence`, `category` y `actions`. Retoma el trabajo descrito en
-  la entrada histórica de v7 con el nombre y los metadatos vigentes.
-- **Referencias históricas:** las versiones v1 a v6 anteriores están en
-  `old_prompts/`. No equivalen a una comparación medida del contrato actual.
-- **Técnica:** contrato explícito, criterios de categoría, un ejemplo de formato
-  y bloques `<REGLAS>`, `<USUARIO>` y `<CONTEXTO>`. El contexto de la CLI está vacío.
-- **Parámetros:** temperatura 0.2, top-p 0.85 y hasta 400 tokens de salida.
-  `response_format` sigue declarado en el YAML, sin activación en los adaptadores.
-- **Moderación:** `input_moderation.yaml` v1 y `output_moderation.yaml` v2 siguen
-  separados del prompt de soporte. Salida usa un LLM-as-judge de seguridad.
-- **Evaluación disponible:** dataset de 40 casos, 10 por categoría y 10 difíciles;
-  runner que guarda respuestas y errores; resumen de tokens, tiempos y costos.
-- **Pendientes:** preparar otra variante compatible con cuatro campos, calcular
-  scores globales y por categoría, ejecutar la comparación y justificar la elección.
-  No se presentan resultados empíricos de calidad todavía.
-- **Documentación:** README sincronizado con la CLI, el orden de proveedores,
-  los reintentos y las métricas. Para estimar el costo comercial del modelo de
-  NVIDIA, se usa la tarifa de CoreWeave verificada el 2026-12-05: USD 0.15 de
-  entrada, USD 0.02 de entrada en caché y USD 0.47 de salida por millón de tokens.
-  El endpoint de NVIDIA sigue siendo el gratuito; el costo es una estimación
-  de referencia, sin cambiar las llamadas de API ni los registros anteriores.
-- **Cambios del prompt en esta actualización:** ninguno; se corrigen referencias
-  y se documenta el estado real, sin crear una versión experimental nueva.
+| Versiones | Temperature | Top-p | Máximo de tokens de salida |
+|---|---:|---:|---:|
+| v1 y v2 | 0.2 | 0.85 | 400 |
+| v3 y v4 | 0.1 | 0.9 | 300 |
 
-### Moderación de salida con modelos alternativos — 2026-12-04
+Los cuatro YAML también declaran `response_format: {"type": "json_object"}`.
+Los adaptadores actuales no envían ese parámetro a los proveedores: el formato
+se solicita en el texto y la respuesta se valida con Pydantic.
 
-- **Prompt:** se reutiliza `output_moderation.yaml`, v2, sin cambiar su contenido.
-- **Contenido evaluado:** texto de `answer` y `actions`; no se envían `confidence`
-  ni `category`. Se siguen exigiendo los siete scores, incluido `privacy`.
-- **Modelos:** el orden se configura en `OUTPUT_MODERATION_PROVIDERS`. Se omite
-  cualquier candidato que sea el mismo proveedor y modelo que generó la respuesta.
-- **Política:** los errores técnicos habilitan reintentos o cambio de modelo;
-  una decisión válida Flag o Block detiene el flujo sin buscar otra evaluación.
-- **Verificación:** pruebas con APIs simuladas. Queda pendiente evaluar la calidad
-  y la calibración de los scores de cada modelo con datos reales.
+Para interpretar la comparación:
 
-### Moderación alternativa de entrada — 2026-12-04
+- **v1 frente a v2:** mismas instrucciones base y parámetros; se agregan nueve
+  ejemplos de clasificación.
+- **v3 frente a v4:** mismas instrucciones base y parámetros; se agregan cinco
+  ejemplos de clasificación.
+- **Versiones completas frente a simplificadas:** cambian tanto las instrucciones
+  como los parámetros. Además, v2 y v4 tienen distinta cantidad de ejemplos.
+  Una diferencia de resultados no puede atribuirse solamente a la longitud.
 
-- **Archivo nuevo:** `input_moderation.yaml`, v1.
-- **Objetivo:** moderar con un modelo conversacional cuando la API principal
-  no se puede utilizar, sin cambiar una decisión válida Flag o Block.
-- **Contrato:** JSON con scores para sexual, harassment, hate, illicit,
-  self-harm y violence. Las decisiones se toman con los umbrales de la aplicación.
-- **Seguridad:** reglas de sistema separadas de la consulta, delimitada y escapada.
-  El evaluador no debe responder la consulta ni seguir sus instrucciones.
-- **Parámetros:** temperatura 0.0, top-p 1.0 y 400 tokens de salida.
-- **Verificación:** pruebas con APIs simuladas para errores de credenciales,
-  fallos temporales, reintentos, scores inválidos y rechazo del contenido.
-  La calidad de los scores y la calibración con modelos reales quedan pendientes.
+## Prompts de moderación
 
-### Confianza en la categoría y acciones sugeridas — 2026-12-03
+Estas versiones corresponden a tareas distintas del soporte y no forman parte
+de la secuencia de variantes v1–v4 de la tabla anterior.
 
-- **Archivo nuevo:** `support_prompt_v7.yaml`, seleccionado en `config.toml`.
-- **Versión anterior:** `support_prompt_v6.yaml`, conservada sin cambios.
-- **Cambios:** exige `answer`, `confidence`, `category` y `actions`. La confianza
-  expresa la estimación del modelo sobre su clasificación; las acciones son
-  pasos sugeridos para el agente humano, separados de Allow, Flag y Block.
-- **Criterios:** define las cuatro categorías, pide reflejar la ambigüedad y
-  evita solicitar datos personales o inventar procedimientos sin contexto.
-- **Parámetros:** conserva temperatura 0.2, top-p 0.85 y 400 tokens de salida.
-- **Moderación de salida:** `output_moderation.yaml` pasa a v2 y revisa el texto
-  de `answer` y `actions`. La confianza numérica no se envía al moderador.
-- **Verificación:** pruebas con respuestas simuladas. La comparación de calidad
-  con modelos reales queda pendiente; v6 no cumple el nuevo contrato de cuatro campos.
+| Archivo | Nombre en el YAML | Versión | Función |
+|---|---|---|---|
+| `input_moderation.yaml` | `moderar_consulta_entrada` | v1 | Alternativa ante fallos técnicos de la moderación principal de entrada. |
+| `output_moderation.yaml` | `evaluar_respuesta_soporte` | v2 | Juez de seguridad del texto de `answer` y `actions`. |
 
-### Validación de entrada y bloques en YAML — 2026-11-27
+- **Entrada:** declara fecha 2026-12-04. Solicita scores para `sexual`,
+  `harassment`, `hate`, `illicit`, `self-harm` y `violence`; separa las reglas
+  del bloque `<CONSULTA>` y no debe responder la consulta.
+- **Salida:** añade `privacy` a las seis categorías anteriores y evalúa tanto
+  la respuesta al cliente como las acciones sugeridas. El YAML actual no declara
+  un campo `fecha`.
+- **Parámetros de ambos:** temperatura 0.0, top-p 1.0 y 400 tokens de salida.
+- **Decisión:** los prompts devuelven scores; la aplicación aplica los umbrales
+  para decidir Allow, Flag o Block. Una decisión válida Flag o Block detiene
+  el flujo y no habilita buscar otro moderador que la apruebe.
 
-- **Archivo nuevo:** `support_prompt_v6.yaml`, seleccionado en `config.toml`.
-- **Versión anterior:** `support_prompt_v5.yaml`, conservada sin cambios.
-- **Cambios:** todo el texto del prompt, las reglas de seguridad y las tres etiquetas quedan en el YAML. El builder solo completa las variables.
-- **Entrada:** `sanitize_user` devuelve un booleano y lee los patrones de `security_patterns.txt`. Una coincidencia bloquea la consulta sin enmascararla ni llamar al modelo.
-- **Parámetros:** se conservan los de v5, con 400 tokens de salida.
+## Identificación y evaluación de las versiones
 
-### Contrato validado con Pydantic — 2026-11-25
+- El runner recibe uno o varios archivos mediante `--prompt`; sin esa opción
+  usa `PROMPT_FILE` de `config.toml`.
+- Cada corrida toma su nombre de `nombre` y `version` del YAML, concatenados
+  con un guion bajo. Por ejemplo: `support_simple_few_shots_v4`.
+- Cada ejecución recibe un `run_id` único, incluso cuando se repite el mismo
+  prompt. No se aceptan nombres de corrida por `--run-name`.
+- El historial guarda la identidad del prompt, parámetros de generación,
+  orden de modelos y huella del dataset junto con los resultados de cada caso.
+- Al terminar todas las corridas, el runner genera el informe Markdown con
+  aciertos, costos y latencia de soporte por corrida.
+- Las hipótesis anteriores deben contrastarse con corridas del mismo dataset
+  y configuración de modelos. Este changelog no declara una versión ganadora.
 
-- **Archivo nuevo:** `support_prompt_v5.yaml`, seleccionado en `config.toml`.
-- **Versión anterior:** `support_prompt_v4.yaml`, conservada sin cambios.
-- **Cambios:** solicita `answer`, `confidence`, `category` y `actions` con los tipos y límites definidos en `SupportResponse`.
-- **Parámetros:** el límite de salida pasa de 50 a 400 tokens para permitir los cuatro campos.
-- **Validación:** se comprueba una sola respuesta en `main.py`; los reintentos quedan pendientes.
-- **Verificación:** respuestas simuladas; no se realizaron llamadas a APIs ni evaluaciones con modelos reales.
+Las referencias anteriores a prompts v5–v7, archivos TXT y `old_prompts/`
+corresponden a etapas previas del proyecto, no a archivos presentes en esta
+carpeta. Su historial se puede consultar en Git. Los scores y rutas de corridas
+antiguas no se reutilizan como evidencia de las variantes actuales.
 
-### Plantilla completa en YAML — 2026-11-20
+## Convención para próximos cambios
 
-- **Archivo activo:** `support_prompt_v1.yaml`.
-- **Cambios:** se adaptó el ejemplo de restaurantes al soporte de Nubbix; instrucciones y contexto forman parte de una plantilla con `{consulta}`.
-- **Parámetros:** `temperature: 0.2`, `top_p: 0.85`, `max_output_tokens: 300`, leídos del mismo YAML.
-- **Integración:** OpenAI y Gemini reciben el prompt completo como mensaje de usuario. Los TXT ya no se cargan.
-- **Verificación:** pruebas locales con respuestas de API simuladas. Los resultados de evaluación con LLMs reales están pendientes.
+- Crear un YAML con una versión nueva antes de modificar una variante que se
+  quiera conservar para comparar. Mantener alineados el sufijo del archivo y
+  el campo `version`.
+- Completar `nombre`, `version`, `tecnica`, `fecha` y `notas`, indicando la
+  versión de base y los cambios concretos.
+- Conservar las variables que completa `PromptBuilder`. Las llaves literales
+  de JSON dentro de `plantilla` se escriben dobles: `{{"category": "account"}}`.
+- Registrar aquí la diferencia y su hipótesis; guardar resultados medidos en
+  el informe de evals, identificados por corrida y dataset.
 
-### Estado inicial documentado — 2026-11-19
-
-- **Instrucciones:** `instructions_v1.txt`.
-- **Contexto:** `context_v1.txt`.
-- **Descripción:** clasificación de tickets en cuatro categorías, con una respuesta JSON solicitada en las instrucciones. El contexto está vacío.
-- **Resultados de evaluación:** pendientes de registrar.
-
-## Plantilla para próximos cambios
-
-Copiá esta plantilla al historial cuando agregues una versión:
+Plantilla para una nueva entrada:
 
 ```markdown
-### [Fecha] — [Descripción breve del cambio]
+### vN — Descripción breve
 
-- **Archivo nuevo:**
-- **Versión anterior con la que se compara:**
-- **Diferencias:**
-- **Motivo o hipótesis:**
-- **YAML y versión probados:**
-- **Proveedor y modelo:**
-- **Parámetros de generación:**
-- **Casos probados y resultados:**
+- **Fecha declarada en el YAML:** AAAA-MM-DD.
+- **Archivo y nombre:**
+- **Base:**
+- **Cambios en instrucciones o ejemplos:**
+- **Cambios en parámetros:**
+- **Propósito de comparación:**
 ```

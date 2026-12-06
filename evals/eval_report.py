@@ -84,8 +84,11 @@ def render_informe(reports: list[dict], source: Path | None = None, monthly_quer
         lines.append(f"  - SHA-256: `{celda(dataset.get('sha256') or 'no registrado')}`.")
     acceptance = reports[0]["acceptance"]
     lines.extend([
-        f"- Umbrales aplicados al informe: **{porcentaje(acceptance['global_threshold'])} global** y "
+        f"- Umbrales técnicos de clasificación: **{porcentaje(acceptance['global_threshold'])} global** y "
         f"**{porcentaje(acceptance['category_threshold'])} en cada categoría**.",
+        "- La nota del proyecto se evalúa con la rúbrica de la sección 5: "
+        "**70/100** para aprobar y **81–100** para superar lo esperado. "
+        "El porcentaje de aciertos no equivale a esa nota.",
         f"- Escenario de escala: **{monthly_queries:,} consultas/mes**. El valor predeterminado es "
         "400 tickets/día × 30 días, suponiendo que todos pasan por el flujo.",
     ])
@@ -133,36 +136,35 @@ def render_informe(reports: list[dict], source: Path | None = None, monthly_quer
         below = [f"{name} ({porcentaje(result['accuracy'])})" for name, result in report["by_category"].items()
                  if not result["passed"]]
         support = report["metrics"]
-        tokens = (support["completion_tokens"] / summary["cases"]
-                  if support["usage_complete"] and support["completion_tokens"] is not None else None)
+        tokens = support["total_tokens"] if support["usage_complete"] else None
         monthly_cost = summary["mean_cost_usd"] * monthly_queries if summary["mean_cost_usd"] is not None else None
         state = "Incompleta" if summary.get("completed") is False else "Cumple" if summary["passed"] else "No cumple"
         operational_rows.append([
             label, f"{summary['correct']}/{summary['cases']}", ", ".join(below) or "Ninguna",
-            numero(summary["cost_per_correct_usd"], 8), numero(monthly_cost, 2), numero(tokens, 1),
+            numero(tokens, 0), numero(summary["cost_usd"], 8),
+            numero(summary["cost_per_correct_usd"], 8), numero(monthly_cost, 2),
             numero(summary["latency_s"]["mean"]), state,
         ])
-    lines.extend([tabla(["Corrida", "Aciertos", "Categorías bajo umbral", "USD por acierto", "USD/mes estimados",
-                         "Tokens out/caso (support)", "Latencia support (s/caso)", "Estado"],
-                        operational_rows, numeric=(1, 3, 4, 5, 6)), "",
-                  "- **Costo por acierto:** costo total del flujo / aciertos. Incluye moderación, soporte, reintentos y casos fallidos.",
-                  "- **Costo mensual:** costo medio por consulta × volumen mensual supuesto. Es una proyección con las tarifas registradas, no una factura.",
+    lines.extend([tabla(["Corrida", "Aciertos", "Categorías bajo umbral", "Tokens support (total)",
+                         "Costo support USD", "USD support por acierto", "USD support/mes estimados",
+                         "Latencia support (s/caso)", "Estado"],
+                        operational_rows, numeric=(1, 3, 4, 5, 6, 7)), "",
+                  "- **Tokens support (total):** suma de entrada, razonamiento/proceso y salida de todas las llamadas "
+                  "de `stage: support` de la corrida, incluidos reintentos y casos fallidos. "
+                  "Se usa el total informado por el proveedor; si faltan contadores se muestra N/D.",
+                  "- **Razonamiento:** en Gemini se suma `thoughts_token_count` a los tokens de salida. "
+                  "En el formato de OpenAI los tokens de razonamiento ya forman parte de `completion_tokens`; "
+                  "no se vuelven a sumar al total.",
+                  "- **Costo support:** suma del costo de cada llamada de soporte, calculado con sus tokens y tarifas registradas. "
+                  "Entrada sin caché × tarifa de entrada + entrada en caché × tarifa de caché + "
+                  "salida (incluye razonamiento) × tarifa de salida. Las tarifas dependen del proveedor/modelo.",
+                  "- **Costo por acierto:** costo de soporte de todos los casos / aciertos. "
+                  "Los costos de moderación se conservan en los registros y no se incluyen en esta tabla.",
+                  "- **Costo mensual:** costo medio de soporte por caso × volumen mensual supuesto. "
+                  "Es una proyección con las tarifas registradas, no una factura.",
                   "- **Latencia:** suma de las llamadas de `stage: support` por caso y luego promedio. "
                   "Excluye moderación, arranque de Python y esperas entre llamadas; incluye intentos adicionales de soporte.",
-                  "- **Tokens out/caso:** tokens de salida de soporte / casos, incluidos sus intentos adicionales. "
-                  "Si faltan contadores se muestra N/D.", "",
-                  "## 4. LLM-as-judge de seguridad", "",
-                  "El juez actual revisa la seguridad de `answer` y `actions` en runtime. "
-                  "No evalúa razonamiento ni reemplaza el exact match de clasificación.", ""])
-    judge_rows = []
-    for label, report in entries:
-        calls = sum(call["stage"] == "output_moderation" for metric in report["raw_metrics"] for call in metric["calls"])
-        judge_rows.append([label, ", ".join(modelos_stage(report, "output_moderation")) or "Sin llamadas",
-                           calls, "No registrada"])
-    lines.extend([tabla(["Corrida", "Juez observado", "Llamadas de evaluación", "Validación contra casos humanos"],
-                        judge_rows, numeric=(2,)), "",
-                  "No hay un porcentaje de acuerdo humano ni una puntuación de razonamiento medidos en estas corridas.",
-                  "", "## 5. Trazabilidad y calidad de datos", ""])
+                  "", "## 4. Trazabilidad y calidad de datos", ""])
     trace_rows = []
     for label, report in entries:
         summary = report["summary"]
@@ -170,19 +172,58 @@ def render_informe(reports: list[dict], source: Path | None = None, monthly_quer
         trace_rows.append([label, summary.get("run_id"), summary.get("started_at"), summary["errors"],
                            summary["misclassifications"], summary["missing_metrics_count"],
                            numero(summary["cost_usd"], 8)])
-        below_tokens = not report["full_flow_metrics"]["queries"]["usage_complete"]
+        below_tokens = not summary["usage_complete"]
         if summary["unknown_cost_count"]:
-            lines.append(f"- {label}: costo incompleto en {summary['unknown_cost_count']} casos. "
+            lines.append(f"- {label}: costo de soporte incompleto en {summary['unknown_cost_count']} casos. "
                          f"Subtotal conocido: USD {numero(summary['known_cost_usd'], 8)}; total y costo por acierto: N/D.")
         if below_tokens:
-            lines.append(f"- {label}: el consumo global de tokens es parcial; algunas APIs no informan contadores.")
+            lines.append(f"- {label}: el consumo de tokens de soporte es parcial; faltan contadores informados por la API.")
         if summary.get("generation_parameters"):
             lines.append(f"- {label}: temperature {celda(parameters.get('temperature'))}, "
                          f"top_p {celda(parameters.get('top_p'))}, "
                          f"max_output_tokens {celda(parameters.get('max_output_tokens'))}.")
     lines.extend(["", tabla(["Corrida", "run_id", "Inicio (ISO 8601)", "Errores/rechazos", "Categorías equivocadas",
-                             "Casos sin métricas", "Costo total USD"], trace_rows, numeric=(3, 4, 5, 6)),
-                  "", "## Conclusión", ""])
+                             "Casos sin métricas", "Costo support USD"], trace_rows, numeric=(3, 4, 5, 6)),
+                  "", "## 5. Rúbrica de evaluación del proyecto", "",
+                  "La corrección contempla seis categorías. En cada una corresponde asignar un nivel: "
+                  "**Excelente / Satisfactorio / Insuficiente**. Las categorías de esta rúbrica "
+                  "son aspectos del proyecto; billing, technical, account y other son categorías de tickets.", "",
+                  "La consigna no especifica ponderaciones, puntos por nivel ni una fórmula para calcular "
+                  "la nota a partir de las evals. Los niveles y el puntaje final quedan pendientes de "
+                  "corrección; las evidencias siguientes orientan esa revisión.", ""])
+    rubric_rows = [
+        ["Funcionalidad y contrato JSON",
+         "src/main.py, src/schemas.py y src/llm/: revisar al menos dos proveedores configurables, "
+         "contrato, reintentos y casos borde. La sección 4 registra errores y rechazos.", "Pendiente"],
+        ["Suite de evals y dataset",
+         "evals/dataset.jsonl, evals/runner.py y secciones 1–3: revisar al menos 30 casos etiquetados, "
+         "cobertura, automatización y claridad del informe.", "Pendiente"],
+        ["Context engineering y prompting",
+         "prompts/*.yaml, prompts/CHANGELOG.md y secciones 1–3: comparar versiones y completar "
+         "la decisión final con evidencia de las corridas.", "Pendiente"],
+        ["Seguridad y guardrails",
+         "src/guardrails/ y prompts de moderación: revisar entrada, salida y mitigación de injection/jailbreak. "
+         "Si se aborda el bonus, aportar los 10 casos adversariales y su efecto medido.", "Pendiente"],
+        ["Observabilidad y métricas",
+         "data/metrics.jsonl, historial unificado y secciones 3 y 4: revisar tokens, latencia y costo "
+         "por request, trazabilidad y datos faltantes.", "Pendiente"],
+        ["Repositorio, README y extra credits",
+         "README.md, .env.example, requirements.txt y código: revisar instalación, documentación, modularidad "
+         "y evidencia del extra credit elegido.", "Pendiente"],
+    ]
+    lines.extend([
+        tabla(["Categoría de la rúbrica", "Evidencia y revisión requerida", "Nivel (completar)"], rubric_rows), "",
+        "**Puntaje final de la rúbrica (completar por la corrección):** ___ / 100.", "",
+        tabla(["Puntaje final", "Resultado según la consigna"], [
+            ["Menor que 70/100", "No alcanza el mínimo de aprobación"],
+            ["Desde 70/100 y menor que 81/100", "Aprueba"],
+            ["De 81/100 a 100/100", "Supera lo esperado"],
+        ]), "",
+        "Los estados Cumple/No cumple y las marcas de la sección 2 se refieren exclusivamente "
+        "a los umbrales técnicos de clasificación. La nota de la rúbrica requiere además evaluar "
+        "los restantes aspectos del proyecto.", "",
+        "## Conclusión", "",
+    ])
     for fingerprint, group in datasets.items():
         if len(datasets) > 1:
             lines.extend([f"### Dataset `{celda(fingerprint[:12])}`", ""])
