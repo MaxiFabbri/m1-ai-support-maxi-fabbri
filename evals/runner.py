@@ -1,10 +1,11 @@
 """Ejecuta la CLI y agrega resultados y métricas al historial unificado.
 
 Uso desde la raíz del proyecto: python evals/runner.py
+Cada corrida se nombra con los campos nombre y version del YAML elegido.
 Cada caso pasa por el flujo completo de src/main.py y sus controles de seguridad.
 stderr conserva el diagnóstico de la CLI. Cada resultado incluye los tokens,
-tiempos y costos registrados por la aplicación. Para resumir el historial:
-python evals/summarize_evals.py
+tiempos y costos registrados por la aplicación. Al terminar todas las corridas,
+genera el informe Markdown con summarize_evals para todo el historial utilizado.
 """
 
 import argparse
@@ -23,13 +24,14 @@ import yaml
 from dotenv import dotenv_values
 
 from eval_data import encontrar_metrica, unificar_caso
+from summarize_evals import main as generar_informe
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 CATEGORIES = {"billing", "technical", "account", "other"}
 
 
-def capturar_metadatos(dataset: Path, output: Path, timeout: float, count: int,
+def capturar_metadatos(dataset: Path, timeout: float, count: int,
                        prompt_path: Path | None = None) -> dict:
     """Identifica la corrida sin copiar el prompt, la configuración ni credenciales."""
     with (PROJECT_DIR / "config.toml").open("rb") as source:
@@ -41,6 +43,7 @@ def capturar_metadatos(dataset: Path, output: Path, timeout: float, count: int,
         for field in ("nombre", "version")
     ):
         raise ValueError("El prompt debe incluir nombre y version como textos no vacíos.")
+    name, version = prompt["nombre"].strip(), prompt["version"].strip()
     providers = settings.get("LLM_PROVIDERS")
     if not isinstance(providers, list) or not providers or any(
         not isinstance(provider, str) or not provider.strip() for provider in providers
@@ -50,8 +53,8 @@ def capturar_metadatos(dataset: Path, output: Path, timeout: float, count: int,
     environment = {**dotenv_values(PROJECT_DIR / ".env"), **os.environ}
     return {
         "run_id": str(uuid4()),
-        "run_name": output.stem,
-        "prompt": {"name": prompt["nombre"], "version": prompt["version"]},
+        "run_name": f"{name}_{version}",
+        "prompt": {"name": name, "version": version},
         "model_order": [
             {"provider": provider.strip().lower(),
              "model": (environment.get(f"{provider.strip().upper()}_MODEL_ID") or "").strip() or None}
@@ -157,7 +160,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=PROJECT_DIR / "evals" / "dataset.jsonl")
     parser.add_argument("--output", type=Path, help="Historial JSONL; por defecto evals/results/all_results.jsonl.")
-    parser.add_argument("--run-name", help="Nombre descriptivo de la corrida, por ejemplo prompt_v2.")
     parser.add_argument("--prompt", action="append", type=Path,
                         help="YAML de soporte. Repetí la opción para evaluar varios prompts por separado.")
     parser.add_argument("--timeout", type=float, default=300, help="Límite en segundos por caso (300).")
@@ -165,7 +167,6 @@ def main() -> int:
     if not 0 < args.timeout < float("inf"):
         parser.error("--timeout debe ser un número positivo y finito.")
 
-    fecha = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     output = args.output or PROJECT_DIR / "evals" / "results" / "all_results.jsonl"
     global_metrics = PROJECT_DIR / "data" / "metrics.jsonl"
     fallos = 0
@@ -178,7 +179,7 @@ def main() -> int:
                 default_prompt = tomllib.load(source)["PROMPT_FILE"]
             prompt_paths = [(PROJECT_DIR / default_prompt).resolve()]
         # Valida todos los archivos antes de iniciar la primera llamada a las APIs.
-        runs = [(path, capturar_metadatos(args.dataset, output, args.timeout, len(casos), path))
+        runs = [(path, capturar_metadatos(args.dataset, args.timeout, len(casos), path))
                 for path in prompt_paths]
         if output.resolve() in (args.dataset.resolve(), global_metrics.resolve()):
             raise ValueError("El historial debe ser distinto del dataset y del log de métricas de la aplicación.")
@@ -194,11 +195,9 @@ def main() -> int:
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("a", encoding="utf-8") as archivo:
             for index, (prompt_path, metadata) in enumerate(runs, 1):
-                name = args.run_name or f"eval_{fecha}"
-                metadata["run_name"] = f"{name}_{prompt_path.stem}" if len(runs) > 1 else name
                 metadata["started_at"] = datetime.now(timezone.utc).isoformat()
                 print(f"Corrida {index}/{len(runs)}: {metadata['run_id']} | "
-                      f"{metadata['prompt']['name']} {metadata['prompt']['version']}", flush=True)
+                      f"{metadata['run_name']}", flush=True)
                 for numero, caso in enumerate(casos, start=1):
                     offset = global_metrics.stat().st_size if global_metrics.exists() else 0
                     registro = ejecutar_caso(caso, args.timeout, prompt_path)
@@ -226,6 +225,10 @@ def main() -> int:
     print(f"Resultados: {output.resolve()}")
     print(f"Corridas ejecutadas: {len(runs)}. Casos ejecutados: {len(casos) * len(runs)}. "
           f"Casos con error: {fallos}.")
+    print("\nGenerando el informe de evaluación...", flush=True)
+    # El archivo ya está cerrado. Incluye también las corridas previas del mismo historial.
+    # Un resumen que no alcanza los umbrales devuelve 1, pero igualmente genera el informe.
+    generar_informe(["--results", str(output.resolve())])
     return 1 if fallos else 0
 
 

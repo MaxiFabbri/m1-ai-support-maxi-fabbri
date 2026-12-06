@@ -244,7 +244,7 @@ pedido principal que determina la categoría.
 
 ```powershell
 python evals/runner.py
-python evals/runner.py --run-name prompt_v1 --timeout 300
+python evals/runner.py --prompt prompts/support_prompt_v1.yaml --timeout 300
 python evals/runner.py --prompt prompts/support_prompt_v2.yaml
 ```
 
@@ -258,7 +258,6 @@ Para evaluar **ambos prompts con un solo comando**, repetí `--prompt`:
 
 ```powershell
 python evals/runner.py --prompt prompts/support_prompt_v1.yaml --prompt prompts/support_prompt_v2.yaml
-python evals/summarize_evals.py
 ```
 
 El runner ejecuta el dataset completo primero con un prompt y después con el
@@ -266,7 +265,10 @@ otro: son dos corridas, cada una con su `run_id`, en el mismo historial e inform
 Con el dataset actual son 40 casos por prompt, 80 consultas en total. Se validan
 los archivos antes de comenzar. El runner pasa cada ruta a `main.py --prompt`
 y registra el nombre y la versión del YAML realmente elegido.
-`--run-name` sirve como prefijo de las etiquetas cuando se evalúan varios prompts.
+El nombre de cada corrida se forma automáticamente como `nombre_version`, usando
+los campos `nombre` y `version` del YAML. Por ejemplo: `support_simple_few_shots_v4`.
+No se aceptan nombres ni versiones por parámetros. Al terminar todas las corridas,
+el runner genera el informe del historial utilizado.
 El orden de modelos sigue siendo `LLM_PROVIDERS` de `config.toml`; la selección
 del prompt por CLI no modifica ese archivo. Sin `--prompt` se evalúa una sola
 corrida usando `PROMPT_FILE`.
@@ -279,7 +281,8 @@ tokens, costos, tiempos y todas las llamadas de moderación y soporte.
 
 El bloque `run` incluye el **nombre y versión del prompt**, el **orden de
 `LLM_PROVIDERS` de `config.toml`**, los IDs de modelos de entorno/`.env`, el
-dataset y la fecha de inicio. `run.run_name` es la etiqueta de `--run-name`.
+dataset y la fecha de inicio. `run.run_name` concatena el nombre y la versión del prompt con un guion bajo.
+Cada ejecución conserva un `run_id` único, aunque se repita el mismo prompt.
 Se captura al iniciar y se incluye en cada caso para que el registro sea autónomo.
 No guarda copias del prompt, de la configuración ni de credenciales.
 
@@ -325,14 +328,14 @@ aciertos, errores, costo del flujo por acierto y latencia completa. Conserva
 también resultados y desgloses detallados para futuras consultas.
 Los metadatos se leen de la corrida, nunca de la configuración actual.
 `eval_data.py` reúne el formato del historial, la correlación y los cálculos de métricas.
-El único comando para generar el informe es `summarize_evals.py`.
+El runner genera el informe al terminar. También se puede regenerar sin nuevas
+llamadas a APIs con `python evals/summarize_evals.py`.
 
 Para evaluar otra variante por separado, elegí su YAML por argumento. Todas
 las corridas se guardan y se resumen desde el mismo historial:
 
 ```powershell
-python evals/runner.py --prompt prompts/support_prompt_v2.yaml --run-name prompt_v2
-python evals/summarize_evals.py
+python evals/runner.py --prompt prompts/support_prompt_v2.yaml
 ```
 
 Los umbrales de aceptación son **80% global** y **85% por categoría**, inclusivos.
