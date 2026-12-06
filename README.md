@@ -160,11 +160,63 @@ El resultado aprobado se muestra como JSON en la terminal. Los errores se escrib
 
 El dataset `evals/dataset.jsonl` contiene 40 consultas etiquetadas, 10 por categoría. Las evals comparan la categoría obtenida con la esperada e incluyen costos estimados y latencia.
 
-Para evaluar el prompt activo o comparar dos versiones:
+### Versiones de prompt
+
+- **V1 — zero-shot:** contrato JSON explícito, reglas detalladas de clasificación y seguridad, y bloques separados para instrucciones, consulta y contexto.
+- **V2 — few-shot:** conserva V1 y agrega nueve ejemplos de consultas con su categoría.
+- **V3 — zero-shot simplificado:** reduce las instrucciones de V1 y mantiene el contrato JSON y los bloques separados.
+- **V4 — few-shot simplificado:** parte de V3 y agrega cinco ejemplos de clasificación.
+
+### Resultados
+
+Se evaluaron V1, V2, V3 y V4 sobre el mismo dataset. En las cuatro corridas, el modelo que respondió las consultas de soporte fue `gemini-3.5-flash-lite`. Los resultados registrados son:
+
+| Prompt | billing | technical | account | other | Global (aciertos) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V1 | 100% | 90% | 100% | 100% | 97.5% (39/40) |
+| V2 | 90% | 100% | 100% | 100% | 97.5% (39/40) |
+| V3 | 100% | 90% | 100% | 90% | 95% (38/40) |
+| V4 | 100% | 90% | 100% | 100% | 97.5% (39/40) |
+
+El score es exact match de la categoría. Los errores y rechazos cuentan como casos no acertados. Todas las versiones alcanzaron los umbrales de evaluación: 80% global y 85% por categoría.
+
+| Prompt | Tokens totales | Costo total (USD) | Costo por acierto (USD) | Latencia media (s/caso) |
+| --- | ---: | ---: | ---: | ---: |
+| V1 | 26324 | 0.01584580 | 0.00040630 | 1.172 |
+| V2 | 36813 | 0.01910030 | 0.00048975 | 1.757 |
+| V3 | 15543 | 0.01353330 | 0.00035614 | 1.362 |
+| V4 | 21647 | 0.01524130 | 0.00039080 | 1.285 |
+
+Los tokens, costos y latencias de esta tabla corresponden únicamente a la etapa de soporte e incluyen sus intentos adicionales. La latencia excluye las esperas entre llamadas y la moderación. Los costos son estimaciones con las tarifas registradas. Los parámetros de generación y el detalle de cada corrida están en el [informe de evaluación](evals/results/all_results_report.md).
+
+### Prompt elegido
+
+Elegí **V4** como versión por defecto porque obtuvo la misma cantidad de aciertos que V2: **39 de 40 consultas (97.5%)**, con menor costo y latencia de soporte en las corridas evaluadas. El costo total bajó de USD 0.01910030 a USD 0.01524130, aproximadamente **20.2% menos**, y la latencia media pasó de 1.757 a 1.285 segundos por caso, aproximadamente **26.9% menos**.
+
+### Ejecución
+
+Para evaluar el prompt activo, definido en `PROMPT_FILE` de `config.toml`:
 
 ```powershell
 python evals/runner.py
+```
+
+Para evaluar una versión específica, indicá su archivo con `--prompt`:
+
+```powershell
+python evals/runner.py --prompt prompts/support_prompt_v1.yaml
+```
+
+Para comparar **dos o más versiones**, repetí `--prompt` por cada archivo que quieras evaluar. Por ejemplo, para comparar V3 y V4:
+
+```powershell
 python evals/runner.py --prompt prompts/support_prompt_v3.yaml --prompt prompts/support_prompt_v4.yaml
+```
+
+Para comparar V1, V2, V3 y V4 en una misma ejecución:
+
+```powershell
+python evals/runner.py --prompt prompts/support_prompt_v1.yaml --prompt prompts/support_prompt_v2.yaml --prompt prompts/support_prompt_v3.yaml --prompt prompts/support_prompt_v4.yaml
 ```
 
 Cada caso ejecuta el flujo completo y consume las APIs configuradas. Las corridas se agregan a `evals/results/all_results.jsonl` y el runner genera el [informe de evaluación](evals/results/all_results_report.md).
@@ -175,14 +227,4 @@ Para regenerar el informe usando los resultados guardados, sin llamar a las APIs
 python evals/summarize_evals.py
 ```
 
-El informe permite consultar los resultados de V1 a V4, los aciertos globales y por categoría, el costo por acierto y la latencia de soporte. La justificación de la elección de V4 queda pendiente en la sección siguiente.
-
-## Decisiones técnicas — pendiente de completar
-
-- **Prompting:** técnica utilizada en V4 y motivo de elección según las evals.
-- **Proveedores:** motivos de elección y orden de uso.
-- **Limitaciones:** alcance de la solución, de los controles de seguridad y de las evaluaciones.
-
-## Uso de IA
-
-Se utilizó asistencia de IA durante el desarrollo para revisar código, preparar evaluaciones y actualizar documentación.
+El informe permite consultar los resultados de V1 a V4, los aciertos globales y por categoría, el costo por acierto y la latencia de soporte, junto con los parámetros y la trazabilidad de cada corrida.
