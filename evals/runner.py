@@ -51,10 +51,15 @@ def capturar_metadatos(dataset: Path, timeout: float, count: int,
         raise ValueError("LLM_PROVIDERS debe ser una lista no vacía de proveedores.")
     # Misma precedencia que load_dotenv en la aplicación: gana el entorno del proceso.
     environment = {**dotenv_values(PROJECT_DIR / ".env"), **os.environ}
+    parameters = prompt.get("parameters")
+    if not isinstance(parameters, dict):
+        raise ValueError("El prompt debe incluir el mapa parameters.")
     return {
         "run_id": str(uuid4()),
         "run_name": f"{name}_{version}",
         "prompt": {"name": name, "version": version},
+        "generation_parameters": {field: parameters[field] for field in
+                                  ("temperature", "top_p", "max_output_tokens") if field in parameters},
         "model_order": [
             {"provider": provider.strip().lower(),
              "model": (environment.get(f"{provider.strip().upper()}_MODEL_ID") or "").strip() or None}

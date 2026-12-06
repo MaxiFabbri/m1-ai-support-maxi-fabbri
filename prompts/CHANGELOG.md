@@ -35,6 +35,20 @@ se mantienen para explicar la evolución; no indican el estado de una evaluació
 
 ## Historial
 
+### Dataset separado de los ejemplos few-shot — 2026-12-06
+
+- **Prompt:** `support_prompt_v2.yaml` conserva sus ejemplos y parámetros.
+- **Dataset:** se reemplazan los textos y notas de EVAL-001, EVAL-002, EVAL-009,
+  EVAL-010, EVAL-017, EVAL-018, EVAL-024 y EVAL-025, que repetían ocho ejemplos
+  del prompt v2. Las nuevas consultas cubren situaciones diferentes.
+- **Cobertura:** se mantienen 40 casos, diez por categoría, con los mismos
+  identificadores y niveles de dificultad.
+- **Evaluación:** las corridas guardadas antes del cambio pertenecen al dataset
+  anterior. La comparación del dataset revisado requiere ejecutar ambos prompts
+  nuevamente; cada corrida identifica su dataset mediante SHA-256.
+- **Verificación del proyecto:** se retira la suite adicional de tests unitarios.
+  Se conservan la CLI y la suite de evals exigidas por la consigna.
+
 ### Resumen con umbrales y métricas de soporte — 2026-12-05
 
 - **Datos:** se reutilizan los resultados y las 40 métricas de la primera corrida,

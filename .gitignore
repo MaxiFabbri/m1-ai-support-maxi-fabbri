@@ -6,7 +6,6 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 /logs/
-/data/metrics.jsonl
 security_patterns.txt
 security*.*
 

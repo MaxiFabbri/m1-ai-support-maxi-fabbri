@@ -213,20 +213,39 @@ python evals/summarize_evals.py
 ```
 
 Este único comando lee `evals/results/all_results.jsonl` y genera
-`evals/results/all_results_report.html`, un informe autónomo que se abre en el
-navegador y contiene todas las corridas. No llama a ninguna API.
+`evals/results/all_results_report.md`, un informe Markdown con todas las corridas.
+Se puede leer en el editor o publicar en el repositorio. No llama a ninguna API.
 
-La tabla principal muestra prompt y versión, orden de modelos, aciertos,
-accuracy, errores, costo total, costo por acierto, latencia media y P95.
-Cada corrida incluye además su ID, fecha, dataset, estado de ejecución,
-tokens informados, cantidad de llamadas, datos faltantes y resultados por categoría.
-El desglose de soporte y moderación queda dentro del mismo informe.
+El informe contiene:
+
+1. Qué se evaluó: dataset, cantidad de casos, dificultad, huella SHA-256, prompts,
+   orden de proveedores, modelos de soporte observados y temperatura registrada.
+2. Score exact match por categoría y total, con una fila por corrida y marcas
+   para los resultados bajo umbral.
+3. Umbral, aciertos, costo por acierto, proyección mensual, tokens de salida de
+   soporte por caso y latencia de `support` por caso.
+4. LLM-as-judge de seguridad: modelo evaluador y llamadas registradas. No se
+   inventa acuerdo con humanos ni evaluación de razonamiento.
+5. Trazabilidad: IDs, fechas, errores y calidad de los datos disponibles.
+6. Conclusión: mejores scores y costos comparables, con la decisión final para
+   completar manualmente.
+
+La terminal conserva la comparación con categorías en filas y corridas en columnas.
+Las comparaciones y conclusiones del Markdown se agrupan por dataset; el informe
+avisa cuando los datos medidos difieren de `evals/dataset.jsonl` actual.
+
+La proyección predeterminada supone 12.000 consultas mensuales (400 por día ×
+30 días). Se calcula como costo medio por consulta × volumen, incluyendo casos
+fallidos. Para proyectar solo el 60% repetitivo mencionado en la consigna:
+
+```powershell
+python evals/summarize_evals.py --monthly-queries 7200
+```
 
 El costo principal incluye **todo el flujo**, también moderación, reintentos y
 casos fallidos. El costo por acierto divide ese total por las clasificaciones
-correctas. La latencia principal mide el caso completo en el runner, incluido
-arranque de Python y esperas. P95 usa rango más cercano. El costo y la latencia
-exclusivos de soporte aparecen como detalle, claramente identificados.
+correctas. La latencia y su P95 corresponden exclusivamente a soporte. P95 usa
+rango más cercano. Los costos exclusivos de soporte aparecen como detalle.
 
 Si falta un costo, el total y el costo por acierto se muestran como `N/D`; el
 subtotal conocido se conserva. También se indica si el consumo de tokens está
@@ -241,6 +260,13 @@ y los datasets diferentes se señalan antes de comparar.
 `categoria_esperada`, `dificultad` y `nota`. Los últimos 10 casos son difíciles:
 combinan temas, negaciones y errores de escritura, con una justificación del
 pedido principal que determina la categoría.
+
+Los ejemplos few-shot de `support_prompt_v2.yaml` están separados de los tickets
+evaluados. Se reemplazaron los ocho casos que repetían literalmente sus ejemplos,
+manteniendo identificadores, distribución por categoría y dificultad. Los
+registros anteriores corresponden a otra versión del dataset; para medir el
+dataset actual hay que ejecutar ambos prompts nuevamente. Cada corrida guarda
+el SHA-256 del dataset para identificar qué versión se evaluó.
 
 ```powershell
 python evals/runner.py
@@ -268,7 +294,7 @@ y registra el nombre y la versión del YAML realmente elegido.
 El nombre de cada corrida se forma automáticamente como `nombre_version`, usando
 los campos `nombre` y `version` del YAML. Por ejemplo: `support_simple_few_shots_v4`.
 No se aceptan nombres ni versiones por parámetros. Al terminar todas las corridas,
-el runner genera el informe del historial utilizado.
+el runner genera el informe Markdown del historial utilizado.
 El orden de modelos sigue siendo `LLM_PROVIDERS` de `config.toml`; la selección
 del prompt por CLI no modifica ese archivo. Sin `--prompt` se evalúa una sola
 corrida usando `PROMPT_FILE`.
@@ -281,7 +307,10 @@ tokens, costos, tiempos y todas las llamadas de moderación y soporte.
 
 El bloque `run` incluye el **nombre y versión del prompt**, el **orden de
 `LLM_PROVIDERS` de `config.toml`**, los IDs de modelos de entorno/`.env`, el
-dataset y la fecha de inicio. `run.run_name` concatena el nombre y la versión del prompt con un guion bajo.
+dataset y la fecha de inicio. Las nuevas corridas incluyen `generation_parameters`
+con temperature, top-p y límite de salida; los datos no registrados en corridas
+anteriores se muestran como N/D, sin leer el prompt actual para reconstruirlos.
+`run.run_name` concatena el nombre y la versión del prompt con un guion bajo.
 Cada ejecución conserva un `run_id` único, aunque se repita el mismo prompt.
 Se captura al iniciar y se incluye en cada caso para que el registro sea autónomo.
 No guarda copias del prompt, de la configuración ni de credenciales.
@@ -313,7 +342,7 @@ python evals/summarize_evals.py --run-id ID_DE_CORRIDA
 Por defecto, lee `all_results.jsonl` y resume cada corrida por separado. No necesita
 localizar archivos auxiliares: los resultados, métricas y metadatos están en cada
 registro. `--list-runs` lista los IDs y nombres sin crear un resumen; `--run-id`
-filtra una corrida. Guarda `all_results_report.html`; `--output` permite otra ruta.
+filtra una corrida. Guarda `all_results_report.md`; `--output` permite otra ruta `.md`.
 Para exportar los mismos indicadores como datos, usá una extensión `.json`:
 
 ```powershell
@@ -324,7 +353,7 @@ python evals/summarize_evals.py --output evals/results/informe.json
 El informe utiliza las métricas embebidas y verifica su `request_id`.
 
 La exportación JSON incluye `summary` por corrida, que reúne identidad,
-aciertos, errores, costo del flujo por acierto y latencia completa. Conserva
+aciertos, errores, costo del flujo por acierto y latencia de soporte. Conserva
 también resultados y desgloses detallados para futuras consultas.
 Los metadatos se leen de la corrida, nunca de la configuración actual.
 `eval_data.py` reúne el formato del historial, la correlación y los cálculos de métricas.
@@ -349,15 +378,15 @@ independientes de los umbrales de seguridad de `moderation_thresholds.json`.
 El detalle de soporte conserva las métricas de `stage: support`:
 su latencia suma los intentos y proveedores de soporte sin moderación ni esperas.
 Su costo por acierto divide el costo de soporte de todos los casos por los
-aciertos, también dentro de cada categoría. Los indicadores principales del
-informe usan el flujo completo. Si no hay aciertos o falta algún costo, el
+aciertos, también dentro de cada categoría. El costo principal del informe
+incluye el flujo completo y la latencia se limita a soporte. Si no hay aciertos o falta algún costo, el
 costo por acierto es `N/D` (`null` al exportar JSON).
 
 ### Estado de resultados
 
 Se limpiaron los registros anteriores para iniciar una comparación nueva de los
 dos prompts. Las próximas corridas generarán `evals/results/all_results.jsonl`
-y el informe `evals/results/all_results_report.html`.
+y el informe `evals/results/all_results_report.md`.
 Los scores evalúan la categoría elegida; la revisión de `answer` y `actions`
 requiere evaluar el contenido de las respuestas.
 
@@ -422,7 +451,7 @@ Un rechazo o error detiene el flujo antes de mostrar la respuesta.
 | `evals/runner.py` | Ejecutar el dataset por la CLI y guardar los resultados de cada caso. |
 | `evals/eval_data.py` | Definir el historial unificado, correlacionar métricas y calcular tiempos, tokens y costos. |
 | `evals/summarize_evals.py` | Generar el informe único de identidad, aciertos, costos y latencia por corrida. |
-| `evals/eval_report.py` | Presentar todas las corridas en un HTML autónomo. |
+| `evals/eval_report.py` | Formatear el informe Markdown y sus conclusiones por dataset. |
 
 `PromptBuilder(prompt, prompt_path)` mantiene la forma que veníamos usando.
 Sus métodos separan lectura del YAML, validación de la consulta, validación de
@@ -770,8 +799,8 @@ que coinciden con soporte se registran como `ErrorConfiguracion`, sin enviarles
 el texto. Las decisiones Allow/Flag/Block se conservan por separado en
 `acciones_moderacion`; los errores privados del SDK no se copian al log.
 
-Las pruebas usan respuestas simuladas. La calidad del prompt alternativo y sus
-scores con los umbrales actuales todavía deben evaluarse con modelos reales.
+La calibración de los scores de seguridad y sus umbrales requiere una evaluación
+específica con casos etiquetados de contenido permitido y rechazado.
 
 ### LLM-as-judge de seguridad en runtime
 
@@ -824,55 +853,32 @@ El código de salida de la terminal sigue siendo 2, y los errores de sintaxis
 de argumentos conservan la ayuda de argparse. No se agrega FastAPI.
 El bloque `finally` sigue intentando guardar el log incluso cuando hay un error.
 
-## Verificación local
+## Verificación con evals
 
-Con las dependencias instaladas:
+La consigna exige un dataset etiquetado y un runner ejecutable, con scores
+globales y por categoría. No exige una suite adicional de tests unitarios.
+El proyecto utiliza la CLI y las evals para revisar el comportamiento real de
+los modelos; no incluye una carpeta `tests/` ni un framework de testing.
 
-```powershell
-python -m unittest discover -s tests -v
-```
-
-Las pruebas simulan los SDK y no necesitan claves ni consumen créditos.
-Verifican el flujo de los tres proveedores, parámetros y roles, orden configurado,
-separación de stdout y stderr, prioridad de variables de entorno, plantillas,
-configuraciones inválidas, contrato Pydantic y ausencia de reintentos en el router.
-También comprueban el límite de intentos, la detención ante una respuesta válida,
-el error tras agotar el límite y la propagación de errores de API sin reintentos.
-También verifican jailbreak, formatos de datos personales, el contrato de
-Moderations, fallas de la API y `--solo-moderacion`. Las pruebas de la política
-verifican los límites exactos, variantes por máximo, default, prioridad de
-acciones, configuración inválida y que los booleanos de OpenAI no determinen
-la decisión. También verifican el contrato Pydantic de moderación, el rechazo
-de respuestas incompletas y que el prompt solo se arme después de validar la
-respuesta y obtener Allow. Los tests de los límites usan sus propios datos para
-permitir editar los umbrales del proyecto. Además comprueban que el validador
-compartido acepte ambos contratos en formato diccionario o JSON y conserve los
-errores que necesita cada etapa. Se comprueban también el límite configurable,
-el feedback acumulado y que la respuesta inválida de Moderations no se reintente.
-El recuento histórico de pruebas no representa el estado actual de toda la suite.
-Hay pruebas de prompts que todavía referencian `support_prompt_v7.yaml`; su
-actualización al nombre actual sigue pendiente.
-En la etapa inicial también se probó el endpoint real con
-`No encuentro la seccion de ayuda.`: devolvió `flagged: false`, todas las
-categorías en `false` y sus puntajes, sin llamar al asistente de soporte.
-No reemplazan una comprobación real de
-conectividad con cada API. Esta suite comprueba el código. El dataset y el runner
-ya están implementados y hay una primera corrida real. El resumen de scores se
-genera por comando; sigue pendiente la comparación entre dos variantes del prompt.
-
-Para comprobar únicamente el resumen de métricas, con dos pruebas puntuales:
+Con las credenciales configuradas, la comparación se ejecuta así:
 
 ```powershell
-python -m unittest discover -s tests -p test_metrics_summary.py -v
+python evals/runner.py --prompt prompts/support_prompt_v1.yaml --prompt prompts/support_prompt_v2.yaml
+python evals/summarize_evals.py
 ```
+
+El runner consume las APIs configuradas y guarda los resultados de los 40 casos
+por prompt. El informe permite revisar aciertos, rechazos, costo por acierto y
+latencia, además de los casos fallidos. Deben compararse corridas del mismo
+dataset, con el mismo orden de modelos y parámetros documentados.
 
 ## Próximas etapas
 
-1. Integrar al runner la generación del resumen de scores y métricas de soporte.
-2. Crear una segunda variante del prompt con el mismo contrato de cuatro campos.
-3. Ejecutar ambas variantes sobre los mismos 40 casos y publicar la comparación.
+1. Ejecutar ambas variantes sobre los 40 casos del dataset revisado.
+2. Publicar los resultados de esa comparación en el README.
+3. Justificar la elección del prompt final según aciertos, costo y latencia.
 4. Conservar evidencia de una consulta aprobada y su registro de métricas.
-5. Completar los ejemplos medidos del LLM-as-judge y actualizar las pruebas de prompts.
+5. Completar los ejemplos medidos del LLM-as-judge.
 6. Verificar instalación y ejecución desde un clon limpio antes de publicar la entrega.
 
 Como mejora adicional, queda conectar las opciones de salida JSON específicas

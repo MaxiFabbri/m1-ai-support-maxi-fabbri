@@ -8,7 +8,7 @@ from statistics import mean, median
 
 
 DEFAULT_STORE = Path(__file__).resolve().parents[1] / "evals" / "results" / "all_results.jsonl"
-RUN_FIELDS = ("run_id", "run_name", "prompt", "model_order", "dataset", "started_at", "finished_at",
+RUN_FIELDS = ("run_id", "run_name", "prompt", "generation_parameters", "model_order", "dataset", "started_at", "finished_at",
               "timeout_s", "executed_cases", "errors", "completed")
 
 

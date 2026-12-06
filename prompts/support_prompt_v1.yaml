@@ -1,10 +1,11 @@
-nombre: support_confianza_y_acciones
+nombre: support_full_zero_shot
 version: v1
 tecnica: contrato-explicito-bloques-etiquetados-zero-shot
 fecha: 2026-12-03
 notas: >
-  Parte de v6 y define confidence como confianza en la categoría elegida,
-  y actions como acciones sugeridas para el agente humano de soporte.
+  Clasificación de consultas de soporte por intención principal, con respuesta
+  breve en JSON, confianza en la categoría y hasta tres acciones sugeridas.
+  Incluye reglas de seguridad y separación entre instrucciones y datos del cliente.
 parameters:
   temperature: 0.2
   top_p: 0.85

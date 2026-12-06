@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+from hashlib import sha256
 from datetime import datetime
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from eval_data import (
     DEFAULT_STORE, metadatos_compactos, generar_resumen,
     metrica_ausente, resumir, validar_metrica,
 )
-from eval_report import render_informe
+from eval_report import etiqueta_corrida, filas_comparacion, render_informe
 
 
 CATEGORIES = ("billing", "technical", "account", "other")
@@ -101,6 +102,15 @@ def resumir_casos(rows: list[dict], threshold: float | None = None) -> dict:
         round(support["cost_usd"] / correct, 12)
         if correct and support["cost_usd"] is not None else None
     )
+    full_flow = resumir([row["metric"] for row in rows])
+    full_flow["latency_s"] = resumir([
+        {"status": "error" if result["error"] else "success", "latency_s": result["latency_s"]}
+        for result in results
+    ])["latency_s"]
+    full_flow["cost_per_correct_usd"] = (
+        round(full_flow["cost_usd"] / correct, 12)
+        if correct and full_flow["cost_usd"] is not None else None
+    )
     return {
         "cases": len(rows), "valid_responses": len(valid), "errors": len(rows) - len(valid),
         "correct": correct, "accuracy": accuracy,
@@ -109,6 +119,7 @@ def resumir_casos(rows: list[dict], threshold: float | None = None) -> dict:
             "passed": accuracy is not None and correct >= threshold * len(rows)}
            if threshold is not None else {}),
         "support": support,
+        "full_flow": full_flow,
     }
 
 
@@ -170,11 +181,10 @@ def resumen_corrida(report: dict) -> dict:
     """Reúne la identidad de la corrida y los indicadores de calidad y operación."""
     metadata = report.get("metadata", {})
     overall = report["overall"]
-    flow = report["full_flow_metrics"]["queries"]
+    flow = overall["full_flow"]
     cost = flow["cost_usd"]
     correct = overall["correct"]
-    latency = resumir([{"status": "error" if case["error"] else "success", "latency_s": case["latency_s"]}
-                       for case in report["cases"]])["latency_s"]
+    latency = overall["support"]["latency_s"]
     return {
         **metadata,
         "cases": overall["cases"], "correct": correct, "accuracy": overall["accuracy"],
@@ -186,35 +196,37 @@ def resumen_corrida(report: dict) -> dict:
         "metrics_records": report["metrics_records"], "missing_metrics_count": len(report["missing_metrics"]),
         "calls_count": sum(item["count"] for item in report["full_flow_metrics"]["by_stage"].values()),
         "passed": report["acceptance"]["passed"],
-        "cost_scope": "full_flow", "latency_scope": "runner_end_to_end",
+        "cost_scope": "full_flow", "latency_scope": "support_per_case",
     }
 
 
-def mostrar_resumen(report):
+def mostrar_comparacion(reports):
     def number(value, decimals=6):
         return "N/D" if value is None else f"{value:.{decimals}f}"
 
-    metadata = report.get("metadata", {})
-    if metadata.get("run_id"):
-        print(f"Corrida: {metadata['run_id']} | {metadata.get('run_name', '')}")
-    if metadata.get("prompt"):
-        prompt = metadata["prompt"]
-        print(f"Prompt: {prompt['name']} | Versión: {prompt['version']}")
-    if metadata.get("model_order"):
-        order = " -> ".join(f"{item['provider']}/{item['model'] or 'ID no registrado'}"
-                            for item in metadata["model_order"])
-        print(f"Orden de modelos: {order}")
-    summary = report["summary"]
-    percent = "N/D" if summary["accuracy"] is None else f"{summary['accuracy']:.2%}"
-    print(f"Aciertos: {summary['correct']}/{summary['cases']} ({percent}) | "
-          f"Errores: {summary['errors']} | Clasificaciones equivocadas: {summary['misclassifications']}")
-    print(f"Costo total del flujo: {number(summary['cost_usd'], 8)} USD | "
-          f"Costo por acierto: {number(summary['cost_per_correct_usd'], 8)} USD")
-    print(f"Latencia completa por caso: promedio={number(summary['latency_s']['mean'], 3)} s | "
-          f"P95={number(summary['latency_s']['p95'], 3)} s")
-    print(f"Tokens informados: {summary['total_tokens']} | Llamadas: {summary['calls_count']} | "
-          f"Casos sin métricas: {summary['missing_metrics_count']}")
-    print(f"Aceptación final: {'CUMPLE' if report['acceptance']['passed'] else 'NO CUMPLE'}")
+    headers = [etiqueta_corrida(i) for i in range(len(reports))]
+    for label, report in zip(headers, reports):
+        metadata = report["summary"]
+        prompt = metadata.get("prompt") or {}
+        order = " -> ".join(item["provider"] for item in metadata.get("model_order") or [])
+        print(f"{label}: {prompt.get('name', 'Sin registrar')} / {prompt.get('version', 'N/D')}")
+        print(f"  Orden: {order or 'Sin registrar'} | ID: {metadata.get('run_id', 'Sin registrar')}")
+    width = 24
+    print("\n" + "Categoría / indicador".ljust(28) + "".join(label.rjust(width) for label in headers))
+    for category, groups in filas_comparacion(reports):
+        print(category)
+        values = []
+        for group in groups:
+            if group is None:
+                values.append(("Sin casos", "N/D", "N/D", "N/D"))
+                continue
+            accuracy = group["accuracy"]
+            values.append((f"{group['correct']}/{group['cases']}",
+                           "N/D" if accuracy is None else f"{accuracy:.2%}",
+                           number(group["full_flow"]["cost_per_correct_usd"], 8),
+                           number(group["support"]["latency_s"]["mean"], 3)))
+        for index, label in enumerate(("Aciertos", "% aciertos", "USD por acierto", "Latencia support (s)")):
+            print(f"  {label}".ljust(28) + "".join(value[index].rjust(width) for value in values))
 
 
 def main(argv=None) -> int:
@@ -222,13 +234,17 @@ def main(argv=None) -> int:
     parser.add_argument("--results", default=DEFAULT_STORE, type=Path, help="Historial unificado JSONL.")
     parser.add_argument("--run-id", help="Resumir solo esta corrida; por defecto resume todas por separado.")
     parser.add_argument("--list-runs", action="store_true", help="Mostrar las corridas disponibles sin guardar un resumen.")
-    parser.add_argument("--output", type=Path, help="Informe .html (por defecto) o exportación .json.")
+    parser.add_argument("--output", type=Path, help="Informe Markdown .md (por defecto) o exportación .json.")
+    parser.add_argument("--monthly-queries", type=int, default=12000,
+                        help="Consultas mensuales supuestas para proyectar costo (12000: 400/día por 30 días).")
     parser.add_argument("--global-threshold", type=float, default=0.80)
     parser.add_argument("--category-threshold", type=float, default=0.85)
     args = parser.parse_args(argv)
-    output_path = args.output or args.results.with_name(args.results.stem + "_report.html")
-    if output_path.suffix.lower() not in (".html", ".json"):
-        parser.error("--output debe tener extensión .html o .json.")
+    if args.monthly_queries < 0:
+        parser.error("--monthly-queries debe ser un entero no negativo.")
+    output_path = args.output or args.results.with_name(args.results.stem + "_report.md")
+    if output_path.suffix.lower() not in (".md", ".json"):
+        parser.error("--output debe tener extensión .md o .json.")
     if output_path.resolve() == args.results.resolve():
         parser.error("El informe no puede sobrescribir el historial original.")
     try:
@@ -245,19 +261,30 @@ def main(argv=None) -> int:
             return 0
         reports = {run_id: generar_resumen_evals(cases, args.global_threshold, args.category_threshold)
                    for run_id, cases in groups.items()}
+        for item in reports.values():
+            summary = item["summary"]
+            summary["monthly_queries"] = args.monthly_queries
+            summary["projected_monthly_cost_usd"] = (
+                round(summary["mean_cost_usd"] * args.monthly_queries, 8)
+                if summary["mean_cost_usd"] is not None else None
+            )
         report = next(iter(reports.values())) if len(reports) == 1 else {
             "runs_count": len(reports), "runs": reports,
             "acceptance": {"passed": all(item["acceptance"]["passed"] for item in reports.values())},
         }
         report["results_file"] = args.results.as_posix()
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        reference_dataset = Path(__file__).resolve().parent / "dataset.jsonl"
+        reference_hash = sha256(reference_dataset.read_bytes()).hexdigest() if reference_dataset.exists() else None
         contents = (json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-                    if output_path.suffix.lower() == ".json" else render_informe(list(reports.values())))
+                    if output_path.suffix.lower() == ".json" else render_informe(
+                        list(reports.values()), source=args.results, monthly_queries=args.monthly_queries,
+                        current_dataset_hash=reference_hash,
+                    ))
         output_path.write_text(contents, encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(2, f"No se pudo generar el resumen: {error}\n")
-    for item in reports.values():
-        mostrar_resumen(item)
+    mostrar_comparacion(list(reports.values()))
     print(f"Informe unificado: {output_path.resolve()}")
     return 0 if report["acceptance"]["passed"] else 1
 

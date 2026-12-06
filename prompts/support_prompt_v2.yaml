@@ -1,10 +1,9 @@
-nombre: support_confianza_y_acciones
+nombre: support_full_few_shots
 version: v2
 tecnica: contrato-explicito-bloques-etiquetados-few-shots
 fecha: 2026-12-06
 notas: >
-  Parte de v6 y define confidence como confianza en la categoría elegida,
-  y actions como acciones sugeridas para el agente humano de soporte.
+  Parte de v1 y agrega ejemplos de clasificación de consultas por intención principal, con respuesta.
 parameters:
   temperature: 0.2
   top_p: 0.85
